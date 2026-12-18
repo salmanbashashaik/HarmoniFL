@@ -25,7 +25,7 @@ Properties:
 - **Thin groups:** `secure_sum` refuses groups smaller than `min_k` (`ThinGroupError`). With one hospital, the "sum" would be that hospital's update.
 - **Limits:** honest-but-curious aggregator only, no dropout recovery (no Shamir secret sharing), and in this repo it runs in one process.
 
-Secure aggregation is also used for the normalisation statistics and for recalibration sums.
+Secure aggregation is also used for the normalisation statistics, recalibration sums and the quality gate's network death-share reference. In the networked version ([docs/17](17-networked-federation.md)) the same protocol runs over HTTP with one-time keys per context; nodes refuse reused contexts and groups smaller than their policy allows.
 
 ## Patient-level differential privacy (`dp.py`, `fl.py`)
 
@@ -63,6 +63,10 @@ How to read these:
 - A regional sum is much less revealing, and DP noise destroys the reconstruction.
 - The no-noise run is the auditor's self-test: if it had found nothing with noise off, the audit would be too weak to trust.
 - The one-run audit uses input canaries and a pure-DP bound, so its lower bounds are loose. Use the authors' code or gradient canaries for publishable numbers.
+
+## Hospital policies
+
+Each hospital can state its own limits in a policy file: maximum training ε, whether DP is required, the smallest secure-aggregation group, a budget for count queries, the smallest releasable count. Refusals go into the ledger. See [docs/18](18-policy-and-query.md).
 
 ## Threat model and limits
 

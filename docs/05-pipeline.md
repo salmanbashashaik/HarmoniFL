@@ -68,9 +68,9 @@ The released model is served by an HL7 CDS Hooks service. When a clinician opens
 
 | Leaves the hospital | Protection |
 |---|---|
-| Quality-check results (pass/fail plus check values) | Aggregates only, no rows (see gaps in the quality-gate doc) |
+| Quality-check results (pass/fail plus check values) | Aggregates only; raw counts only as pass/fail |
 | Feasibility counts | Laplace noise, counts under 11 suppressed |
-| Sums for normalisation and the network death-share reference | Secure aggregation (normalisation); plain sum in the simulator (reference, a known gap) |
+| Sums for normalisation and the network death-share reference | Secure aggregation |
 | Masked model updates | Secure aggregation + DP-SGD |
 | The final model | DP-SGD, audited |
 

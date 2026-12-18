@@ -37,6 +37,35 @@ def _utc(value: str) -> pd.Timestamp:
     return pd.Timestamp(value).tz_convert(None) if pd.Timestamp(value).tzinfo else pd.Timestamp(value)
 
 
+ICU_WORDS = ("icu", "intensive care", "critical care")
+
+
+def icu_admission(encounter: dict | None, first_observation: pd.Timestamp | None) -> tuple[pd.Timestamp, str]:
+    """When did this ICU stay start? Training anchored every patient at ICU admission.
+
+    1. An Encounter with `partOf` is an ICU stay inside a hospital stay (how HarmoniFL renders it).
+    2. Otherwise the earliest `location` entry whose location or physical type mentions an ICU.
+    3. Otherwise the encounter start, which may be the *hospital* admission (flagged in the card).
+    4. Otherwise the first observation.
+    """
+    enc = encounter or {}
+    start = enc.get("period", {}).get("start")
+    if enc.get("partOf") and start:
+        return _utc(start), "ICU encounter"
+    icu_starts = []
+    for loc in enc.get("location", []):
+        text = " ".join([str(loc.get("location", {}).get("display", "")),
+                         str(loc.get("physicalType", {}).get("text", "")),
+                         " ".join(str(c.get("display", "")) for c in loc.get("physicalType", {}).get("coding", []))])
+        if any(w in text.lower() for w in ICU_WORDS) and loc.get("period", {}).get("start"):
+            icu_starts.append(_utc(loc["period"]["start"]))
+    if icu_starts:
+        return min(icu_starts), "ICU location"
+    if start:
+        return _utc(start), "encounter start (may be hospital admission)"
+    return (first_observation if first_observation is not None else pd.Timestamp.now()), "first observation"
+
+
 def features_from_fhir(patient: dict, observations: list[dict], encounter: dict | None = None,
                        window_hours: int = 24) -> tuple[pd.DataFrame, dict]:
     rows = []
@@ -50,10 +79,7 @@ def features_from_fhir(patient: dict, observations: list[dict], encounter: dict 
         if ucum is not None and m.plausible[0] <= value <= m.plausible[1]:
             rows.append((m.key, _utc(o["effectiveDateTime"]), value))
     obs = pd.DataFrame(rows, columns=["key", "t", "v"])
-    if encounter and encounter.get("period", {}).get("start"):
-        t0 = _utc(encounter["period"]["start"])
-    else:
-        t0 = obs.t.min() if len(obs) else pd.Timestamp.now()
+    t0, anchor = icu_admission(encounter, obs.t.min() if len(obs) else None)
     obs = obs[(obs.t >= t0) & (obs.t < t0 + pd.Timedelta(hours=window_hours))]
     rec = dict.fromkeys(FEATURES, np.nan)
     rec["age"] = float(t0.year - int(patient["birthDate"][:4])) if patient.get("birthDate") else np.nan
@@ -64,7 +90,8 @@ def features_from_fhir(patient: dict, observations: list[dict], encounter: dict 
     for m in MEASURES:
         rec[f"{m.key}_missing"] = float(np.isnan(rec[f"{m.key}_mean"]))
     present = sum(not np.isnan(rec[f"{m.key}_mean"]) for m in MEASURES)
-    return pd.DataFrame([rec]), {"t0": str(t0), "observations_used": int(len(obs)), "measures_present": present}
+    return pd.DataFrame([rec]), {"t0": str(t0), "anchor": anchor, "observations_used": int(len(obs)),
+                                 "measures_present": present, "window_hours": window_hours}
 
 
 def card(p: float, info: dict, model: dict) -> dict:
@@ -79,6 +106,9 @@ def card(p: float, info: dict, model: dict) -> dict:
               f"learning with secure aggregation and {privacy} (`{model['artifact_id']}`).\n"
               "- Research prototype: not validated for clinical use; trained on data that may not "
               "represent this patient population.")
+    if info.get("anchor") not in ("ICU encounter", "ICU location"):
+        detail += (f"\n- ICU admission time was taken from the {info.get('anchor')}; if that is not when the "
+                   "ICU stay began, the 24-hour window and the risk are misaligned.")
     return {"uuid": str(uuid.uuid4()), "summary": f"ICU mortality risk {p:.0%} (research prototype, not for clinical use)",
             "indicator": indicator, "detail": detail, "source": {"label": "HarmoniFL research prototype"}}
 
@@ -100,6 +130,17 @@ def create_app(model_path: str) -> FastAPI:
             raise HTTPException(status_code=412, detail="prefetch must include patient and observations")
         obs = [e["resource"] for e in pre["observations"].get("entry", [])]
         df, info = features_from_fhir(pre["patient"], obs, pre.get("encounter"))
+        # The model only ever saw patients at hour 24 of their ICU stay: no score before then.
+        # `context.now` (ISO time) is optional and meant for testing; otherwise the current time.
+        now = request.get("context", {}).get("now")
+        now = _utc(now) if now else pd.Timestamp.now(tz="UTC").tz_convert(None)
+        ready_at = pd.Timestamp(info["t0"]) + pd.Timedelta(hours=info["window_hours"])
+        if now < ready_at:
+            return {"cards": [{"summary": f"ICU mortality risk available from {ready_at:%Y-%m-%d %H:%M} UTC "
+                                          "(after 24 h in the ICU)",
+                               "indicator": "info", "detail": f"ICU admission: {info['t0']} ({info['anchor']}). "
+                               f"{info['measures_present']} of {len(MEASURES)} measurements so far.",
+                               "source": {"label": "HarmoniFL research prototype"}}]}
         if info["measures_present"] < 5:
             return {"cards": [{"summary": "Not enough ICU data in the first 24 h to estimate risk",
                                "indicator": "info", "source": {"label": "HarmoniFL research prototype"}}]}

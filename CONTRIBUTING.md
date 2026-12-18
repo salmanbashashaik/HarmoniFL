@@ -31,7 +31,13 @@ pytest -q
 - **Privacy-ML:** `secagg.py`, `fl.py`, `dp.py`, `ledger.py`, `analytics.py`.
 - **Evaluation and audit:** `audit/`, `metrics.py`, `experiments.py`, `figures.py`, seeds and statistics, the demo script.
 
-With the four-layer direction in [docs/14](docs/14-meetings-and-next-steps.md), the policy and query layers would be new modules owned by Hrutil and Krish.
+With the four-layer direction in [docs/14](docs/14-meetings-and-next-steps.md), `policy.py` (Hrutil, Topic 2) and `query.py` (Krish, Topic 1) are the starting points for the teammates' work; the networked node (`node_service.py`) and coordinator are shared.
+
+## Workflow
+
+- Every change goes through a pull request that references an issue (`Closes #n`).
+- CI runs the tests on every push; keep it green.
+- Use the milestones to see what's next.
 
 ## Course GenAI policy
 

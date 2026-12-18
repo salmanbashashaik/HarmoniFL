@@ -1,0 +1,38 @@
+# Three hospital nodes and a coordinator on one machine, synthetic data only.
+#   harmonifl build-synthetic --out runs/compose --small && harmonifl policy init --network runs/compose/network
+#   HARMONIFL_NODE_TOKEN=change-me docker compose up --build
+# Status: written but not yet run in CI (see Dockerfile).
+x-node: &node
+  build: .
+  environment:
+    HARMONIFL_NODE_TOKEN: ${HARMONIFL_NODE_TOKEN:?set a token}
+  volumes:
+    - ./runs/compose/network:/data/network:ro
+    - ./runs/compose/ledgers:/ledgers
+services:
+  hospital1:
+    <<: *node
+    command: [node, serve, --network, /data/network, --hospital, "1", --host, 0.0.0.0, --port, "9001",
+              --ledger, /ledgers/h1.jsonl]
+  hospital2:
+    <<: *node
+    command: [node, serve, --network, /data/network, --hospital, "2", --host, 0.0.0.0, --port, "9001",
+              --ledger, /ledgers/h2.jsonl]
+  hospital3:
+    <<: *node
+    command: [node, serve, --network, /data/network, --hospital, "3", --host, 0.0.0.0, --port, "9001",
+              --ledger, /ledgers/h3.jsonl]
+  coordinator:
+    build: .
+    depends_on: [hospital1, hospital2, hospital3]
+    volumes:
+      - ./runs/compose:/work
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        sleep 20 &&
+        printf '[{"url":"http://hospital1:9001","token":"%s"},{"url":"http://hospital2:9001","token":"%s"},{"url":"http://hospital3:9001","token":"%s"}]'
+        "$$HARMONIFL_NODE_TOKEN" "$$HARMONIFL_NODE_TOKEN" "$$HARMONIFL_NODE_TOKEN" > /work/nodes.json &&
+        harmonifl coordinate --nodes /work/nodes.json --out /work/run --mode flat --epsilon 3
+    environment:
+      HARMONIFL_NODE_TOKEN: ${HARMONIFL_NODE_TOKEN:?set a token}

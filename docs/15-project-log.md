@@ -65,4 +65,11 @@ Prepared a short pitch covering HarmoniFL and the teammates' topics. Notes from 
 
 ## Step 10: this repository
 
-Documentation for every step, pushed to a private GitHub repository.
+Documentation for every step, pushed to GitHub with 32 issues in six milestones.
+
+## Step 11: v0.6–v0.8
+
+- **v0.6 known gaps:** secure-aggregated quality-gate reference; raw counts only as pass/fail; the risk card waits for hour 24 and anchors on ICU admission; E8 runs per seed; calibration-in-the-large in every table. E8 with 2 seeds now shows the faulty sites shift calibration (not ranking) and the gate removes the shift.
+- **v0.7 realistic federation:** each hospital as its own HTTP service with its own ledger; a coordinator that trains over the network with secure aggregation; identical to the simulator to 1e-6; a 6-process demo; container files (not yet built).
+- **v0.8 policy and query:** per-hospital policy files enforced in counts, training and every node request; refusals in the ledger; policy-aware stratified counts as the base for Topics 1 and 2.
+- 44 tests pass.

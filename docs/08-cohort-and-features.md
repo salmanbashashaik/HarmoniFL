@@ -43,7 +43,6 @@ Rows are ordered by `visit_detail_id`, person ids are sorted before shuffling, a
 
 ## Known gaps
 
-- **The bedside service doesn't wait for hour 24.** The model was trained only on patients who had already been in the ICU for 24 hours. The CDS service scores anyone with at least 5 of the 18 measurements, so a patient at hour 3 gets a score from 3 hours of data, a case the model never saw. Fix: only score once 24 hours have passed since ICU admission, or label the score provisional.
-- **The bedside service treats the encounter's start as ICU admission.** That is wrong if the EHR sends the whole hospital stay as the encounter. Fix: use the ICU encounter (the one with `partOf`) or the ICU location's start time.
+- ~~The bedside service didn't wait for hour 24 and assumed the encounter start was ICU admission~~ Fixed in v0.6 (#3): it anchors on the ICU encounter or an ICU location, and returns "risk available from …" before hour 24. See [docs/11](11-cds-hooks.md).
 - **Simple features.** Mean/min/max over 24 hours ignores trends. That is a deliberate choice for a first version (APACHE-style first-day summaries).
 - **Few deaths per feature on the synthetic network** (roughly 3 deaths per feature), which is why calibration slopes stay below 1. Real eICU has far more events.

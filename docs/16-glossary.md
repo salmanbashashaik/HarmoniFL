@@ -25,12 +25,16 @@
 | **HierFAVG** | Hierarchical FedAvg: aggregate within regions often, across regions less often |
 | **LiRA** | Likelihood-ratio membership-inference attack (Carlini et al. 2022) |
 | **LOINC** | Standard codes for lab tests and clinical measurements |
+| **Hospital node** | One hospital running HarmoniFL as its own HTTP service (`harmonifl node serve`) |
+| **Coordinator** | The network-side program that runs a study against hospital nodes (`harmonifl coordinate`) |
 | **Membership inference** | Attack that guesses whether a person was in the training data |
 | **min_k** | Minimum number of hospitals in a secure-aggregation group |
 | **OMOP CDM** | OHDSI's Observational Medical Outcomes Partnership Common Data Model: a standard set of tables and concepts for health data |
 | **One-run audit** | Steinke, Nasr & Jagielski (2023): insert canaries, train once, derive a lower bound on ε |
 | **Opacus** | PyTorch library for DP-SGD |
 | **PhysioNet** | Repository hosting eICU and MIMIC, with credentialed access |
+| **Policy file** | A hospital's own JSON rules: what may leave, how detailed, how much privacy budget |
+| **Refusal** | A request a hospital's policy rejects; always logged, never silent |
 | **RDP accountant** | Rényi-DP method for tracking total ε over many training steps |
 | **Secure aggregation (SecAgg)** | Protocol where the server learns only the sum of clients' updates, not any single one |
 | **Site intercept** | A per-hospital baseline-risk term fitted and kept at that hospital |

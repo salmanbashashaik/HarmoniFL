@@ -57,27 +57,33 @@ So the product has two parts: the node each hospital installs, and the coordinat
 | National coordinator | `harmonifl/fl.py` (`run`), `harmonifl/analytics.py`, `harmonifl/experiments.py` |
 | Ledger | `harmonifl/ledger.py` |
 | Risk card service | `harmonifl/cds.py` |
+| Hospital node service (networked) | `harmonifl/node_service.py` |
+| Networked coordinator | `harmonifl/coordinator.py` |
+| Policy layer | `harmonifl/policy.py` |
+| Query layer | `harmonifl/query.py` |
 | Audits (outside the federation) | `harmonifl/audit/` |
 | Synthetic hospitals | `harmonifl/synth.py`, `harmonifl/network.py` |
 
 ## What's real today and what isn't
 
-The whole system runs as **one program on one machine**. Each "hospital" is its own DuckDB file plus a Python `Node` object. Secure aggregation uses real cryptography (X25519 key agreement, HKDF, a ChaCha20 stream as the mask generator), but the masked vectors never cross a network.
+There are two ways to run it:
+
+- **Simulator** (`harmonifl suite`): one program; each "hospital" is its own DuckDB file plus a Python `Node` object. All experiments E1–E11 run here.
+- **Networked** (since v0.7, `harmonifl node serve` + `harmonifl coordinate`): each hospital is its own HTTP service with its own policy file and ledger; the coordinator trains over the network with secure aggregation (X25519, HKDF, ChaCha20 masks). It reproduces the simulator's model to 1e-6. See [docs/17](17-networked-federation.md).
 
 | Built | Not built yet |
 |---|---|
-| eICU and FHIR adapters to OMOP | Network connection between hospital nodes and aggregators |
-| Per-hospital OMOP databases | Packaging the node so a hospital can install it (e.g. a container) |
-| Data-quality gate | Steward console |
-| Cohort and features | Dropout recovery in secure aggregation |
+| eICU and FHIR adapters to OMOP | Container images built and tested (Dockerfile written, not yet built) |
+| Per-hospital OMOP databases | Steward console |
+| Data-quality gate | Dropout recovery in secure aggregation |
+| Cohort and features | mTLS between nodes and coordinator (bearer tokens for now) |
 | Patient-level DP training | Real EHR integration (the CDS service is tested with synthetic FHIR requests) |
-| Per-tier secure aggregation (in process) | |
-| Ledger and privacy statement | |
+| Per-tier secure aggregation, in process and over HTTP | Topic 1 and Topic 2 on top of the query and policy layers |
+| Hospital node services and a networked coordinator | |
+| Per-hospital policy files with enforcement | |
+| Policy-aware stratified count queries | |
+| Ledger (network-wide and per hospital) and privacy statement | |
 | Audits | |
-| CDS Hooks risk card service (a real HTTP service) | |
+| CDS Hooks risk card service | |
 
-When describing the project, call it **a simulated federation with the hospital-side parts built**, not a deployed system.
-
-## Toward a realistic deployment
-
-The next architectural step (see [next steps](14-meetings-and-next-steps.md)) is to split the program into separate hospital node processes and a coordinator that talk over the network, with each hospital holding its own policy file. That turns the diagram above into something that can run on separate machines.
+When describing the project, call it **a federation that runs as separate services on one machine, with synthetic data**, not a deployed system. Running it across real machines and real hospitals is still ahead.

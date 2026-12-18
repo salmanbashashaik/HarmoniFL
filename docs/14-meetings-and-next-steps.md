@@ -51,29 +51,31 @@ Transcribed from handwritten notes. The interpretation is ours and should be con
 | Layer | What it does | Owner | Status |
 |---|---|---|---|
 | Data | Each hospital hosts its own OMOP database | Salman | Built |
-| Policy | Each hospital writes its rules in a file: smallest count it will release, how detailed answers can be (age bands, code level), patient consent, privacy budget | Hrutil (consent, generalisation, verification) | Not built |
-| Query | A researcher asks a question; each hospital returns the least detailed answer its policy allows | Krish | First version: noisy feasibility counts |
+| Policy | Each hospital writes its rules in a file: smallest count it will release, how detailed answers can be (age bands, code level), patient consent, privacy budget | Hrutil (consent, generalisation, verification) | v0 built ([docs/18](18-policy-and-query.md)); consent and code-level generalisation open (#16) |
+| Query | A researcher asks a question; each hospital returns the least detailed answer its policy allows | Krish | v0 built: policy-aware stratified counts; the assistant that picks the least detailed answer is open (#15) |
 | Learning | Federated training under the same policies | Salman | Built |
 
 **Experiment:** answer the same question three ways (pooled synthetic data, federated learning, a central model as the upper bound) and measure accuracy, privacy cost, what each policy blocked, mapping effort, data moved and time taken. That measures "what it takes".
 
-**Pushback on ourselves:** the weak spot for "realistic" is that HarmoniFL is still one program on one machine. Realistic means separate hospital nodes, each with its own data and policy file, talking over a network. Build that first; the bedside risk card becomes a side piece.
+**Pushback on ourselves:** the weak spot for "realistic" was that HarmoniFL ran as one program on one machine. Since v0.7 each hospital runs as its own service with its own policy file and ledger, talking to a coordinator over HTTP ([docs/17](17-networked-federation.md)). It still runs on one machine with synthetic data; separate machines and real data are next.
 
 ## Next steps
 
-### This week
+All work is tracked as GitHub issues, grouped into milestones (v0.6 known gaps → v1.0 real eICU, plus Course W27).
 
-1. Check with Krish and Hrutil that they heard the same thing, especially "synth vs federated vs model".
-2. Agree on the four layers and who owns each.
-3. Split HarmoniFL into separate hospital node and coordinator programs, each hospital with its own policy file, so the query and policy layers have something to plug into.
+### Done (v0.6–v0.8)
 
-### After that
+- Known gaps fixed: secure-aggregated gate reference, no small counts released, risk card waits for hour 24 and anchors on ICU admission, E8 over seeds with calibration-in-the-large (#1–#4).
+- Hospitals as separate HTTP services with a networked coordinator, equal to the simulator (#5–#7).
+- Policy files with enforcement and refusals in the ledger; policy-aware stratified counts (#12, #13, first version of #14).
 
-- Load the Athena vocabularies (gives concept hierarchies for generalisation).
-- Add a synthetic-data arm (e.g. MST/AIM on the first-24-hour features) for the synthetic vs federated vs central comparison.
-- Fix the gaps in [Known gaps](13-known-gaps.md): secure-aggregate the reference counts, report count checks as pass/fail only, add the 24-hour wait and ICU anchor to the CDS service, rerun E8 over 5 seeds with calibration.
-- Run on real eICU on your own machine; share only `shareable_summary.md`.
-- Validate on the open eICU demo first.
+### Next
+
+1. Confirm the four-layer plan and owners with Krish and Hrutil (#27).
+2. Validate on the open eICU demo, then the credentialed runs on your own machine (#22–#24).
+3. Build and run the containers (#8); run nodes on separate machines.
+4. Load Athena vocabularies (#17), then Topics 1 and 2 on top of the query and policy layers (#15, #16).
+5. Synthetic-data arm and the "what it takes" report (#18, #19).
 
 ## Course context
 

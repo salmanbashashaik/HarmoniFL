@@ -1,16 +1,18 @@
 # 13. Known gaps and limitations
 
-Be upfront about these in reports, meetings and the oral defence. Each links to where it is discussed.
+Be upfront about these in reports, meetings and the oral defence. Each links to where it is discussed. Every open gap has a GitHub issue (#n); struck-through items were fixed in v0.6–v0.8.
 
 ## System and deployment
 
 | Gap | Impact | Fix |
 |---|---|---|
-| Everything runs as one program on one machine | It is a simulated federation, not a deployment | Split into separate hospital node processes and a coordinator that talk over the network ([next steps](14-meetings-and-next-steps.md)) |
-| No packaging for hospital install | Can't hand a node to a hospital | Container image for the node |
-| No steward console | Privacy officers can't approve studies or browse the ledger in a UI | Build after the node/coordinator split |
-| No per-hospital policy file | Rules (small-cell threshold, ε budget, allowed detail, consent) are hard-coded | Machine-readable policy per node (the "express policy" layer) |
-| In-process orchestration, not Flower | Not a standard framework | Wrapping `fl.local_train` in a Flower client is a stretch goal |
+| ~~Everything runs as one program on one machine~~ | Fixed in v0.7: hospital nodes and a coordinator over HTTP ([docs/17](17-networked-federation.md)) | — |
+| Still synthetic data on one machine | Not yet across real machines or real hospitals | Run nodes on separate machines; real eICU (#22–#24) |
+| Container image not yet built | Dockerfile and compose file are untested | Build and run them (#8) |
+| No steward console | Privacy officers can't approve studies or browse the ledger in a UI | #11 |
+| ~~No per-hospital policy file~~ | Fixed in v0.8 ([docs/18](18-policy-and-query.md)) | Consent and code-level generalisation are Topic 2 (#16) |
+| Bearer tokens, not mTLS | Weak authentication between nodes and coordinator | #9 |
+| In-process orchestration, not Flower | Not a standard framework | Stretch (#21) |
 
 ## Data and harmonisation
 
@@ -27,16 +29,16 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 
 | Gap | Impact |
 |---|---|
-| Network death-share counts summed in plain view in the simulator | Design says secure aggregation; code doesn't use it there |
-| Check values leave, including two raw counts that can be under 11 | Breaks the project's own small-cell rule at failing sites |
-| E8 is one seed and inconclusive | Can't claim the gate improves accuracy yet |
-| Thresholds not calibrated on real eICU | Gate may exclude too many or too few real hospitals |
+| ~~Network death-share counts summed in plain view~~ | Fixed in v0.6 (#1) |
+| ~~Raw counts under 11 could leave as check values~~ | Fixed in v0.6 (#2) |
+| E8 has 2 seeds in the demo | Shows a calibration effect, not a ranking effect; use 5 seeds (#4) |
+| Thresholds not calibrated on real eICU | Gate may exclude too many or too few real hospitals (#25) |
 
 ## Privacy ([doc](09-privacy.md))
 
 | Gap | Impact |
 |---|---|
-| Secure aggregation has no dropout recovery and assumes an honest-but-curious aggregator | A dropped hospital stalls the round; a malicious aggregator is out of scope |
+| Secure aggregation has no dropout recovery and assumes an honest-but-curious aggregator | A dropped hospital stalls the round (#10); a malicious aggregator is out of scope |
 | A single-hospital group isn't protected by secure aggregation | Flagged as thin; merge or keep (E9) |
 | Normalisation statistics are secure-aggregated but not DP | Stated in the ledger |
 | Laplace counts use numpy's sampler | Not hardened against floating-point attacks |
@@ -57,7 +59,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 
 | Gap | Impact |
 |---|---|
-| Doesn't wait for hour 24 of the ICU stay | Scores patients the model never saw |
-| Encounter start assumed to be ICU admission | Wrong if the EHR passes the hospital encounter |
+| ~~Doesn't wait for hour 24 of the ICU stay~~ | Fixed in v0.6 (#3) |
+| ~~Encounter start assumed to be ICU admission~~ | Fixed in v0.6 (#3); falls back with a warning |
 | Not tested against a real EHR | Synthetic requests only |
-| Mortality isn't very actionable at the bedside | Consider a deterioration target |
+| Mortality isn't very actionable at the bedside | Consider a deterioration target (#20) |

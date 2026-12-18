@@ -79,6 +79,15 @@ class Ledger:
             lines += ["", "## Federated analytics",
                       f"- {len(counts)} DP count releases (Laplace, sensitivity 1, small cells suppressed); "
                       f"worst per-hospital total epsilon by basic composition: {max(per_node.values()):.2f}."]
+        pols = [e for e in es if e["kind"] == "policy"]
+        if pols:
+            lines += ["", "## Hospital policies in force",
+                      *[f"- hospital {e['hospital']}: policy `{e['policy_hash'][:12]}`" for e in pols]]
+        refused = [e for e in es if e["kind"] == "refusal"]
+        if refused:
+            lines += ["", "## Requests refused by hospital policy",
+                      *[f"- hospital {e['hospital']} refused {e.get('request', 'a request')} "
+                        f"({e['rule']}): {e['reason']}" for e in refused]]
         nondp = [e for e in es if e["kind"] == "stats_release"]
         if nondp:
             lines += ["", "## Releases WITHOUT differential privacy",

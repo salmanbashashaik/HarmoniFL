@@ -4,7 +4,7 @@
 
 HarmoniFL is a standards-first, privacy-audited, hierarchical federated learning system for ICU risk prediction. It is a health informatics course project (CS792/HLTH612, University of Waterloo, Winter 2027). ICU mortality on eICU-CRD is the first test case.
 
-> **Status:** a working end-to-end **simulation** on synthetic, eICU-shaped data (15 hospitals, no real patients), with the hospital-side parts built. It is not a deployed system, and its numbers are not clinical evidence. See [what's real and what isn't](docs/04-architecture.md#whats-real-today-and-what-isnt).
+> **Status (v0.8):** works end to end on synthetic, eICU-shaped data (no real patients), both as a simulator and as **separate hospital services talking to a coordinator over HTTP**, with per-hospital policy files. It has not run across real machines or real hospitals, and its numbers are not clinical evidence. See [what's real and what isn't](docs/04-architecture.md#whats-real-today-and-what-isnt) and the [issues](https://github.com/salmanbashashaik/HarmoniFL/issues) for the roadmap.
 
 ## Why
 
@@ -21,6 +21,7 @@ HarmoniFL answers each of those objections:
 | "Could someone rebuild our patients?" | **Patient-level DP-SGD**, **per-tier secure aggregation**, and **attacks we run against ourselves** |
 | "Show us what was released" | A **hash-chained privacy ledger** and a generated privacy statement |
 | "Who would use it?" | An **HL7 CDS Hooks** risk card inside the EHR |
+| "We set our own rules" | A **policy file per hospital**, enforced on every request, with refusals logged |
 
 ## How it works
 
@@ -56,9 +57,10 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 29 tests, ~2 min on a laptop
+pytest -q                                   # 44 tests, ~2 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
+bash scripts/network_demo.sh                # 6 hospital processes + coordinator over HTTP, ~1 min
 ```
 
 No GPU or cluster is needed.
@@ -74,6 +76,11 @@ No GPU or cluster is needed.
 | `harmonifl share --run DIR` | Writes `shareable_summary.md`: aggregates only, small cells suppressed |
 | `harmonifl figures --run DIR` | Redraws the SVG figures from `results.json` |
 | `harmonifl serve --model FILE [--port N]` | Runs the CDS Hooks service for a released model |
+| `harmonifl build-synthetic --out DIR [--small]` | Builds a synthetic network (one OMOP database per hospital) |
+| `harmonifl policy init --network DIR` / `policy show FILE` | Writes default policy files per hospital / validates one and prints its hash |
+| `harmonifl query --network DIR --group-by age_band,sex` | Federated stratified count, answered within each hospital's policy |
+| `harmonifl node serve --network DIR --hospital ID --port N [--token T]` | Runs one hospital as an HTTP service |
+| `harmonifl coordinate --nodes nodes.json --out DIR [--epsilon E]` | Trains over the network against running nodes |
 
 ## What is built
 
@@ -96,6 +103,10 @@ No GPU or cluster is needed.
 | Decision support | `cds.py` | HL7 CDS Hooks `patient-view` service | `tests/test_cds.py` |
 | Sharing | `share.py` | Aggregates-only summary for real runs | `tests/test_share.py` |
 | DUA guard | `scripts/check_no_data.py` | Pre-commit hook that blocks data files | `test_guard_blocks_data_files` |
+| Policy layer | `policy.py` | Per-hospital policy files, enforcement, refusals, count budget kept in the ledger | `tests/test_policy_query.py` |
+| Query layer | `query.py` | Stratified counts at the detail each policy allows, noise, suppression | `test_query_widens_age_bands…` |
+| Hospital node service | `node_service.py` | One hospital as an HTTP API; secure aggregation over HTTP; its own ledger | `tests/test_network.py` |
+| Networked coordinator | `coordinator.py` | Gate, normalisation, hierarchical rounds and release over HTTP | `test_networked_federation_equals_in_process_simulator` |
 
 ## Documentation
 
@@ -117,6 +128,8 @@ No GPU or cluster is needed.
 | 14 | [Meetings and next steps](docs/14-meetings-and-next-steps.md) | Team topics, pitch, notes from Helen, plan |
 | 15 | [Project log](docs/15-project-log.md) | How the project was built, step by step |
 | 16 | [Glossary](docs/16-glossary.md) | Terms |
+| 17 | [Networked federation](docs/17-networked-federation.md) | Hospitals as separate services, node API, secure aggregation over HTTP |
+| 18 | [Policy and query layers](docs/18-policy-and-query.md) | Per-hospital rules, refusals, policy-aware counts |
 | — | [Course documents](docs/course/) | Proposal draft and term kit |
 | — | [Demo results](docs/results/) | Full results and generated privacy statement |
 
@@ -124,9 +137,10 @@ No GPU or cluster is needed.
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                29 tests (pytest)
-scripts/              real-eICU runbook, CDS demo client, data guard
+tests/                44 tests (pytest)
+scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
+Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)
 pyproject.toml        dependencies and the `harmonifl` command
 ```
 

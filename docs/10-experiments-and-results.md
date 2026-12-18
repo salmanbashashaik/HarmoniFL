@@ -46,7 +46,7 @@ Run it: `harmonifl suite --out runs/suite --seeds 5` (or `harmonifl demo` for a 
 | E9 thin regions, merge | 0.698 ± 0.004 | 0.555 ± 0.062 | 0.77 ± 0.03 | 0.083 | 3 |
 | E9 thin regions, keep | 0.700 ± 0.004 | 0.553 ± 0.063 | 0.77 ± 0.03 | 0.083 | 3 |
 
-Full output: [results/demo_results.md](results/demo_results.md).
+Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds). A v0.6 run with 2 seeds, calibration-in-the-large in every row and E8 per seed is in [results/demo_results_v0.6.md](results/demo_results_v0.6.md); its main-arm numbers agree with the table below within seed noise. The networked demo's report is in [results/network_demo_report.md](results/network_demo_report.md).
 
 ![Privacy–utility curve](figures/privacy_utility.svg)
 
@@ -63,15 +63,15 @@ Full output: [results/demo_results.md](results/demo_results.md).
 - **Thin regions:** merging vs keeping makes almost no difference to accuracy here; the difference is in who must be trusted.
 - **E6 is not comparable on AUROC** because it trains and tests on all stays. Its point is the weaker privacy unit.
 
-## E8: faults vs the quality gate (1 seed, clean hospitals only)
+## E8: faults vs the quality gate (2 seeds, clean hospitals only, no recalibration)
 
-| Arm | AUROC | Brier | Calibration slope |
+| Arm | AUROC | Calibration in the large | Brier |
 |---|---|---|---|
-| No faults | 0.778 | 0.079 | 1.30 |
-| Faulty sites, no gate | 0.785 | 0.081 | 1.30 |
-| Faulty sites, gate on | 0.770 | 0.079 | 1.36 |
+| No faults | 0.780 ± 0.003 | −0.93 ± 0.00 | 0.079 |
+| Faulty sites, no gate | 0.788 ± 0.004 | −1.00 ± 0.00 | 0.081 |
+| Faulty sites, gate on | 0.774 ± 0.006 | −0.91 ± 0.01 | 0.079 |
 
-Inconclusive. The gate catches all four faulty sites, but this run doesn't show that excluding them improves the model. See [the quality-gate doc](07-data-quality-gate.md#what-it-has-not-shown-yet).
+The faults don't hurt ranking but shift calibration (about −0.07 in calibration-in-the-large) and the Brier score; the gate removes that shift. See [the quality-gate doc](07-data-quality-gate.md#what-e8-shows-so-far). Since v0.6 every table also reports calibration-in-the-large (0 is ideal; negative means predicted risks are too high).
 
 ## Audits
 
@@ -83,10 +83,11 @@ See [Privacy](09-privacy.md#audits-audit). Summary: with noise off the one-run a
 - Hierarchical FedAvg with one regional round equals flat FedAvg.
 - DP ε matches Opacus' own accountant.
 - Federated recalibration matches scikit-learn to a relative 1e-3.
-- 29 automated tests pass.
+- The networked federation (separate HTTP services) reproduces the simulator's weights to 1e-6 ([docs/17](17-networked-federation.md)).
+- 44 automated tests pass.
 
 ## What to run next
 
-- E8 over 5 seeds with calibration intercept and slope.
+- E8 over 5 seeds (the suite now runs it for every seed).
 - All arms over 5 seeds on real eICU (on your own machine), then share only `shareable_summary.md`.
 - A synthetic-data arm (train on pooled DP synthetic data) to compare synthetic vs federated vs central, as discussed with Helen.

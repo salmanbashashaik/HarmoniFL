@@ -29,11 +29,11 @@ Modelled on a subset of OHDSI's DataQualityDashboard, in its three categories: c
 
 ### The network comparison
 
-A hospital that only records deaths in the ICU ("label drift") has almost no deaths on the ward after ICU discharge. A plain death rate can't reveal this, because hospitals legitimately differ in how sick their patients are. So each hospital contributes two numbers, total in-hospital deaths and deaths after ICU discharge; these are summed across the network; and each hospital compares its own share with the network's share (`reference_contribution`, `reference_checks`).
+A hospital that only records deaths in the ICU ("label drift") has almost no deaths on the ward after ICU discharge. A plain death rate can't reveal this, because hospitals legitimately differ in how sick their patients are. So each hospital contributes two numbers, total in-hospital deaths and deaths after ICU discharge; these are summed across the network **under secure aggregation, region by region** (`network_reference`), so no party sees one hospital's counts; and each hospital compares its own share with the network's share (`reference_contribution`, `reference_checks`).
 
 ## What leaves the hospital
 
-`dq.gate()` returns the overall pass/fail and, for each check, its name, category, value, threshold and result. So the **check values leave too**, not only pass/fail (e.g. "97% of codes mapped"). No patient rows leave.
+`dq.gate()` returns the overall pass/fail and, for each check, its name, category, value, threshold and result. So the **check values leave too**, not only pass/fail (e.g. "97% of codes mapped"). The two checks that are raw patient counts (`death_before_admission`, `label_leakage_deaths_in_window`) leave **only as pass/fail**: their value is released when it is 0 and withheld otherwise, so a small count never leaves. `gate(..., local=True)` is the hospital's own view with every value. No patient rows leave.
 
 ## Evidence
 
@@ -48,21 +48,25 @@ On the synthetic network we planted four faults (`synth.inject_fault`):
 
 The gate excluded exactly hospitals 1, 2, 6 and 7, and flagged no clean hospital (`test_faults_fail_the_gate`).
 
-## What it has not shown yet
+## What E8 shows so far
 
-That it makes the model better. E8 (one seed, scored on the clean hospitals):
+E8, 2 seeds, scored on the clean hospitals, no recalibration (so calibration damage stays visible):
 
-| Arm | AUROC | Brier | Calibration slope |
-|---|---|---|---|
-| No faults (reference) | 0.778 | 0.079 | 1.30 |
-| Faulty sites, no gate | 0.785 | 0.081 | 1.30 |
-| Faulty sites, gate on | 0.770 | 0.079 | 1.36 |
+| Arm | AUROC | Calibration in the large | Calibration slope | Brier |
+|---|---|---|---|---|
+| No faults (reference) | 0.780 ± 0.003 | −0.93 ± 0.00 | 1.31 | 0.079 |
+| Faulty sites, no gate | 0.788 ± 0.004 | −1.00 ± 0.00 | 1.29 | 0.081 |
+| Faulty sites, gate on | 0.774 ± 0.006 | −0.91 ± 0.01 | 1.35 | 0.079 |
 
-With one seed these differences are noise. The gated run also threw away four hospitals' otherwise usable data. Federated averaging dilutes a few bad sites, and label drift mostly distorts calibration rather than ranking, which AUROC doesn't see. Until a multi-seed run shows more, claim "it catches broken sites", not "it improves accuracy".
+- **Ranking:** the faulty sites don't hurt AUROC on clean hospitals; including them even scores slightly higher, probably because their otherwise usable patients add data. Excluding them costs a little.
+- **Calibration:** the faulty sites shift calibration-in-the-large by about −0.07 (predicted risks too high) and raise the Brier score; with the gate on, both are back at the no-fault reference.
+- All three arms sit near −0.9 because E8 skips recalibration; compare arms with each other, not with 0.
+
+So the honest claim is now: **the gate catches broken sites and keeps their faults from distorting calibration; it doesn't improve ranking.** Two seeds is still thin; run 5 for the report.
 
 ## Known gaps
 
-1. **The network death-share counts are summed in plain view in the simulator** (`experiments.prepare` uses a Python `sum`). The design says they should go through secure aggregation (`secagg.secure_sum`).
-2. **Two check values are raw counts** (`death_before_admission`, `label_leakage_deaths_in_window`). At a failing hospital they can be below 11, which breaks the project's own small-cell rule. Options: report those checks as pass/fail only, or suppress small values.
-3. **Thresholds are DataQualityDashboard-style defaults**, not calibrated on real eICU. Check how many real hospitals the gate excludes.
-4. **E8 needs at least 5 seeds**, and should report calibration (intercept and slope), not only AUROC.
+1. ~~The network death-share counts were summed in plain view~~ Fixed in v0.6: secure aggregation per region (#1).
+2. ~~Two check values were raw counts that could be under 11~~ Fixed in v0.6: pass/fail only unless 0 (#2).
+3. **Thresholds are DataQualityDashboard-style defaults**, not calibrated on real eICU (#25).
+4. **E8 has 2 seeds in the demo**; the suite now runs it for every seed and reports calibration-in-the-large (#4). Use 5 seeds for the report.

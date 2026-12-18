@@ -1,6 +1,6 @@
 [project]
 name = "harmonifl"
-version = "0.1.0"
+version = "0.8.0"
 description = "HarmoniFL: standards-first, audit-backed hierarchical federated learning for ICU risk prediction (course project)"
 readme = "README.md"
 requires-python = ">=3.11"
