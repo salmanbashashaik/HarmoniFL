@@ -1,4 +1,4 @@
-"""Command line: `harmonifl demo`, `harmonifl suite`, `harmonifl harmonize-eicu`."""
+"""Command line: `harmonifl demo`, `harmonifl suite`, `harmonifl harmonize-eicu`, `harmonifl policy`, ..."""
 from __future__ import annotations
 
 import argparse
@@ -33,6 +33,19 @@ def main(argv: list[str] | None = None) -> None:
     sv = sub.add_parser("serve", help="HL7 CDS Hooks service for a released model (e.g. RUN/models/E7_eps3.npz)")
     sv.add_argument("--model", required=True)
     sv.add_argument("--port", type=int, default=8080)
+    po = sub.add_parser("policy", help="per-hospital policy files: init defaults, or show and validate one")
+    po_sub = po.add_subparsers(dest="policy_cmd", required=True)
+    pi = po_sub.add_parser("init", help="write NETWORK/policies/<hospital>.json with defaults for every hospital")
+    pi.add_argument("--network", required=True, help="a network directory with registry.json")
+    pi.add_argument("--overwrite", action="store_true")
+    ps = po_sub.add_parser("show", help="validate a policy file and print it with its hash")
+    ps.add_argument("file")
+    qy = sub.add_parser("query", help="federated stratified count, answered within each hospital's policy")
+    qy.add_argument("--network", required=True)
+    qy.add_argument("--group-by", default="age_band,sex", help="comma list of: age_band, sex, died")
+    qy.add_argument("--age-band", type=int, default=10, help="requested age-band width in years")
+    qy.add_argument("--epsilon", type=float, default=0.1)
+    qy.add_argument("--ledger", default=None, help="ledger file (default NETWORK/../ledger.jsonl)")
     a = p.parse_args(argv)
     if a.cmd == "demo":
         experiments.main_demo(a.out, quick=True, seeds=a.seeds)
@@ -56,6 +69,36 @@ def main(argv: list[str] | None = None) -> None:
 
         from .cds import create_app
         uvicorn.run(create_app(a.model), host="127.0.0.1", port=a.port)
+    elif a.cmd == "policy":
+        import json
+
+        from . import policy
+        if a.policy_cmd == "init":
+            from .network import load_registry
+            net = pathlib.Path(a.network)
+            ids = [i.hospital_id for i in load_registry(net)]
+            written = policy.write_defaults(net / "policies", ids, overwrite=a.overwrite)
+            print(f"wrote {len(written)} policy files under {net / 'policies'}; edit them per hospital")
+        else:
+            pol = policy.Policy.load(a.file)
+            print(json.dumps(pol.to_dict(), indent=2))
+            print(f"valid; sha256 {pol.digest}")
+    elif a.cmd == "query":
+        import json
+
+        from . import policy, query
+        from .ledger import Ledger
+        from .network import load_registry
+        net = pathlib.Path(a.network)
+        infos = load_registry(net)
+        ids = [str(i.hospital_id) for i in infos]
+        policies = policy.load_policies(net / "policies", ids)
+        ledger = Ledger(a.ledger or net.parent / "ledger.jsonl")
+        budgets = {h: policy.CountBudget.from_ledger(policies[h], ledger, h) for h in ids}
+        q = query.CountQuery(group_by=tuple(x for x in a.group_by.split(",") if x), age_band_years=a.age_band,
+                             epsilon=a.epsilon)
+        out = query.federated_counts({str(i.hospital_id): i.db_path for i in infos}, q, policies, budgets, ledger)
+        print(json.dumps({k: out[k] for k in ("combined_by_age_band_width", "refusals")}, indent=1))
     elif a.cmd == "crosssite-check":
         print(f"patients with stays at more than one hospital: {share.crosssite_count(a.eicu_dir)}")
 
