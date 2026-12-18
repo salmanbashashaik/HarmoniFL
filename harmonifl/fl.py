@@ -32,6 +32,7 @@ from . import dp as dpmod
 from .cohort import FEATURES
 from .metrics import summarize
 from .network import NodeInfo
+from . import secagg
 from .secagg import ThinGroupError, secure_sum
 
 LOG_KEYS = ("creatinine", "bun", "glucose", "wbc", "platelets", "lactate")
@@ -197,13 +198,7 @@ def make_groups(nodes: list[Node], cfg: FLConfig) -> dict[str, list[Node]]:
         groups[n.info.region].append(n)
     groups = dict(groups)
     if cfg.thin_policy == "merge":
-        while len(groups) > 1:
-            thin = [g for g in groups if len(groups[g]) < cfg.min_k]
-            if not thin:
-                break
-            g = min(thin, key=lambda name: len(groups[name]))
-            target = min((h for h in groups if h != g), key=lambda name: len(groups[name]))
-            groups[f"{target}+{g}"] = groups.pop(target) + groups.pop(g)
+        groups = secagg.merge_thin_groups(groups, cfg.min_k)
     return groups
 
 

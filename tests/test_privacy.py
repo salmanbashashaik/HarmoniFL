@@ -102,3 +102,13 @@ def test_dp_arms_tune_on_proxy_and_train_once(network, frames):
     assert private_runs == 1 and "proxy" in tuned_on and res.cfg.lr in ex.DP_LR_GRID
     res2, _, k2, where = ex._tuned(network, frames, fl.FLConfig(mode="hier", rounds=2, min_k=1), 0, True, proxy=proxy)
     assert k2 == len(ex.LR_GRID) and where == "validation data"
+
+
+def test_calibration_in_the_large():
+    import numpy as np
+    from harmonifl.metrics import calibration_in_the_large
+    y = np.array([1] * 20 + [0] * 80)
+    p = np.full(100, 0.1)
+    expected = np.log(0.2 / 0.8) - np.log(0.1 / 0.9)
+    assert abs(calibration_in_the_large(y, p) - expected) < 1e-6
+    assert abs(calibration_in_the_large(y, np.full(100, 0.2))) < 1e-6

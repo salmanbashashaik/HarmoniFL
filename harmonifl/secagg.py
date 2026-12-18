@@ -59,6 +59,19 @@ class Client:
         return y
 
 
+def merge_thin_groups(groups: dict[str, list], min_k: int) -> dict[str, list]:
+    """Repeatedly merge the thinnest group (< min_k members) into the smallest other group."""
+    groups = dict(groups)
+    while len(groups) > 1:
+        thin = [g for g in groups if len(groups[g]) < min_k]
+        if not thin:
+            break
+        g = min(thin, key=lambda name: len(groups[name]))
+        target = min((h for h in groups if h != g), key=lambda name: len(groups[name]))
+        groups[f"{target}+{g}"] = groups.pop(target) + groups.pop(g)
+    return groups
+
+
 def secure_sum(inputs: dict[str, np.ndarray], context: bytes, min_k: int = 2,
                return_masked: bool = False):
     """Simulate one SecAgg round. The 'aggregator' only ever touches masked vectors."""

@@ -17,6 +17,7 @@ import duckdb
 import numpy as np
 
 from .cohort import CohortSpec, cohort_sql
+from .secagg import merge_thin_groups, secure_sum
 from .vocab import MEASURES, Vocabulary
 
 
@@ -28,12 +29,13 @@ class Check:
     threshold: float
     passed: bool
     critical: bool = True
+    is_count: bool = False  # a raw patient count: released only as pass/fail unless it is 0
 
 
-def _check(name, category, value, threshold, higher_is_better=True, critical=True) -> Check:
+def _check(name, category, value, threshold, higher_is_better=True, critical=True, is_count=False) -> Check:
     value = float(value) if value is not None and not np.isnan(value) else 0.0
     passed = value >= threshold if higher_is_better else value <= threshold
-    return Check(name, category, round(value, 4), threshold, bool(passed), critical)
+    return Check(name, category, round(value, 4), threshold, bool(passed), critical, is_count)
 
 
 def local_checks(con: duckdb.DuckDBPyConnection, vocab: Vocabulary,
@@ -77,10 +79,11 @@ def local_checks(con: duckdb.DuckDBPyConnection, vocab: Vocabulary,
         FROM measurement m JOIN visit_occurrence v USING (visit_occurrence_id)"""), 0.99))
     checks.append(_check("death_before_admission", "plausibility", q("""
         SELECT count(*) FROM death d JOIN visit_occurrence v USING (person_id)
-        WHERE d.death_datetime < v.visit_start_datetime"""), 0, higher_is_better=False))
+        WHERE d.death_datetime < v.visit_start_datetime"""), 0, higher_is_better=False, is_count=True))
     checks.append(_check("label_leakage_deaths_in_window", "plausibility", q(f"""
         SELECT count(*) FROM ({cohort_sql(spec)}) c
-        WHERE c.died AND c.death_datetime < c.t0 + INTERVAL {spec.window_hours} HOUR"""), 0, higher_is_better=False))
+        WHERE c.died AND c.death_datetime < c.t0 + INTERVAL {spec.window_hours} HOUR"""), 0, higher_is_better=False,
+        is_count=True))
     return checks
 
 
@@ -96,6 +99,24 @@ def reference_contribution(con: duckdb.DuckDBPyConnection) -> np.ndarray:
     return np.array([deaths, ward], dtype=float)
 
 
+def network_reference(contributions: dict[str, np.ndarray], regions: dict[str, str], min_k: int = 3) -> np.ndarray:
+    """Network totals of `reference_contribution`, summed under secure aggregation.
+
+    Hospitals are grouped by region (thin regions merged, as in training); each region's
+    aggregator sees only masked vectors and learns the regional total; the coordinator adds
+    the regional totals. No party sees one hospital's counts.
+    """
+    groups: dict[str, list[str]] = {}
+    for hid in sorted(contributions):
+        groups.setdefault(regions[hid], []).append(hid)
+    groups = merge_thin_groups(groups, min_k)
+    total = np.zeros(2)
+    for name, members in sorted(groups.items()):
+        total += secure_sum({h: contributions[h] for h in members}, context=f"dq-reference|{name}".encode(),
+                            min_k=min(min_k, len(contributions)))
+    return np.round(total)
+
+
 def reference_checks(con: duckdb.DuckDBPyConnection, reference: np.ndarray) -> list[Check]:
     """Flag a site whose share of post-ICU (ward) deaths is far below the network's.
 
@@ -109,6 +130,17 @@ def reference_checks(con: duckdb.DuckDBPyConnection, reference: np.ndarray) -> l
     return [_check("ward_death_share_vs_network", "plausibility", ratio, 0.25)]
 
 
-def gate(checks: list[Check]) -> dict:
-    """What a node shares: pass/fail plus aggregate values, never rows."""
-    return {"passed": all(c.passed for c in checks if c.critical), "checks": [asdict(c) for c in checks]}
+def gate(checks: list[Check], local: bool = False) -> dict:
+    """What a node shares: pass/fail plus aggregate values, never rows.
+
+    Raw counts (`is_count`) leave only as pass/fail: their value is released when it is 0 and
+    withheld (None) otherwise, so a small count of patients never leaves the hospital.
+    `local=True` is the hospital's own view, with every value.
+    """
+    out = []
+    for c in checks:
+        d = asdict(c)
+        if c.is_count and c.value != 0 and not local:
+            d["value"] = None
+        out.append(d)
+    return {"passed": all(c.passed for c in checks if c.critical), "checks": out}

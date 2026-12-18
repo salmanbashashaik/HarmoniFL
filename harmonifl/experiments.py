@@ -60,7 +60,13 @@ def prepare(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, faults: bool = 
             tables = synth.inject_fault(tables, hid, fault)
     infos = load_registry(workdir) if (workdir / "registry.json").exists() else build_network(
         tables, workdir, fhir_regions=fhir_regions, vocab=vocab)
-    reference = sum(dq.reference_contribution(duckdb.connect(i.db_path, read_only=True)) for i in infos)
+    contributions = {}
+    for i in infos:
+        con = duckdb.connect(i.db_path, read_only=True)
+        contributions[str(i.hospital_id)] = dq.reference_contribution(con)
+        con.close()
+    reference = dq.network_reference(contributions, {str(i.hospital_id): str(i.region) for i in infos},
+                                     min_k=BASE.min_k)
     gates, frames = {}, {"first": {}, "all": {}}
     for i in infos:
         con = duckdb.connect(i.db_path, read_only=True)
@@ -146,7 +152,8 @@ def _log_release(ledger: Ledger, artifact: str, res: fl.RunResult, nodes: list[f
 def _row(name: str, res: fl.RunResult, ev: dict) -> dict:
     p = ev["pooled"]
     return {"experiment": name, "auroc": p.get("auroc"), "auprc": p.get("auprc"), "brier": p.get("brier"),
-            "cal_slope": p.get("cal_slope"), "worst_hospital_auroc": ev["worst_hospital_auroc"],
+            "cal_slope": p.get("cal_slope"), "cal_in_the_large": p.get("cal_in_the_large"),
+            "worst_hospital_auroc": ev["worst_hospital_auroc"],
             "epsilon_max": max(res.epsilons.values()) if res.epsilons else None,
             "best_round": res.best_round, "bytes_up": sum(res.bytes_up.values()) if res.bytes_up else 0,
             "thin_groups": res.thin_groups, "seconds": round(res.seconds, 1)}
@@ -216,7 +223,7 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
             print(f"  {name:42s} seed {seed}: AUROC {ev['pooled'].get('auroc', float('nan')):.3f}", flush=True)
 
     if faults:
-        out["e8"] = run_e8(workdir, synth_cfg, ledger, clean=(infos, first))
+        out["e8"] = run_e8(workdir, synth_cfg, ledger, clean=(infos, first), seeds=seeds)
     if audits:
         out["audits"] = run_audits(infos, first, ledger)
     (workdir / "results.json").write_text(json.dumps(out, indent=1, default=str))
@@ -227,24 +234,27 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     return out
 
 
-def run_e8(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, ledger: Ledger, clean=None) -> dict:
+def run_e8(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, ledger: Ledger, clean=None,
+           seeds=(0,)) -> dict:
     """Same hospitals, but four sites have realistic data faults. Every arm is evaluated on the
-    test sets of the same clean hospitals, so the arms are directly comparable."""
+    test sets of the same clean hospitals, so the arms are directly comparable. Runs once per
+    seed; no recalibration, so calibration damage from label drift stays visible."""
     infos, gates, frames, faulty = prepare(workdir / "network_faulty", synth_cfg, faults=True)
     clean_ids = [i.hospital_id for i in infos if i.hospital_id not in faulty]
     passed = [h for h, g in gates.items() if g["passed"]]
     cfg = replace(BASE, secagg="regional", rounds=BASE.rounds // 2, region_rounds=2)
-    rows = {}
+    rows = []
     arms = [("E8 faulty sites, no DQ gate", infos, frames["first"], None),
             ("E8 faulty sites, DQ gate on", infos, frames["first"], set(passed))]
     if clean is not None:
         arms.insert(0, ("E8 reference: no faults", clean[0], clean[1], None))
-    for name, arm_infos, arm_frames, keep in arms:
-        nodes = _nodes(arm_infos, arm_frames, keep)
-        res = fl.run(nodes, cfg)
-        eval_nodes = [n for n in nodes if n.info.hospital_id in clean_ids]
-        rows[name] = _row(name, res, fl.evaluate(eval_nodes, res))
-        _log_release(ledger, name, res, nodes, "none")
+    for seed in seeds:
+        for name, arm_infos, arm_frames, keep in arms:
+            nodes = _nodes(arm_infos, arm_frames, keep)
+            res = fl.run(nodes, replace(cfg, seed=seed))
+            eval_nodes = [n for n in nodes if n.info.hospital_id in clean_ids]
+            rows.append({**_row(name, res, fl.evaluate(eval_nodes, res)), "seed": seed, "lr": res.cfg.lr})
+            _log_release(ledger, f"{name} seed{seed}", res, nodes, "none")
     return {"faulty_sites": faulty, "gate_failed": sorted(set(gates) - set(passed)), "rows": rows}
 
 
@@ -291,7 +301,8 @@ def aggregate(rows: list[dict]) -> list[dict]:
             return None, None
         return float(sum(v) / len(v)), (float(statistics.stdev(v)) if len(v) > 1 else None)
     return [{"experiment": name, "seeds": len(rs), "auroc": ms(rs, "auroc"), "worst": ms(rs, "worst_hospital_auroc"),
-             "cal_slope": ms(rs, "cal_slope"), "brier": ms(rs, "brier"), "epsilon_max": ms(rs, "epsilon_max")[0],
+             "cal_slope": ms(rs, "cal_slope"), "citl": ms(rs, "cal_in_the_large"), "brier": ms(rs, "brier"),
+             "epsilon_max": ms(rs, "epsilon_max")[0],
              "lrs": sorted({r["lr"] for r in rs if r.get("lr") is not None})} for name, rs in by.items()]
 
 
@@ -303,11 +314,13 @@ def _pm(pair, nd=3) -> str:
 
 
 def summary_table(rows: list[dict]) -> list[str]:
-    lines = ["| Experiment | seeds | AUROC | worst-hospital AUROC | cal. slope | Brier | eps (max) | lr chosen |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = ["| Experiment | seeds | AUROC | worst-hospital AUROC | cal. slope | cal. in the large | Brier | "
+             "eps (max) | lr chosen |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for a in aggregate(rows):
         lines.append(f"| {a['experiment']} | {a['seeds']} | {_pm(a['auroc'])} | {_pm(a['worst'])} | "
-                     f"{_pm(a['cal_slope'], 2)} | {_pm(a['brier'])} | {_fmt(a['epsilon_max'], 2)} | "
+                     f"{_pm(a['cal_slope'], 2)} | {_pm(a['citl'], 2)} | {_pm(a['brier'])} | "
+                     f"{_fmt(a['epsilon_max'], 2)} | "
                      f"{', '.join(f'{x:g}' for x in a['lrs'])} |")
     return lines
 
@@ -325,10 +338,8 @@ def report(out: dict) -> str:
     if "e8" in out:
         e8 = out["e8"]
         lines += ["", "## E8: harmonisation faults vs the DQ gate (evaluated on clean hospitals only)", "",
-                  f"Injected: {e8['faulty_sites']}. Gate excluded: {e8['gate_failed']}.", "",
-                  "| Arm | AUROC | Brier | cal. slope |", "|---|---|---|---|"]
-        for name, r in e8["rows"].items():
-            lines.append(f"| {name} | {_fmt(r['auroc'])} | {_fmt(r['brier'])} | {_fmt(r['cal_slope'], 2)} |")
+                  f"Injected: {e8['faulty_sites']}. Gate excluded: {e8['gate_failed']}. No recalibration, so "
+                  "calibration damage stays visible.", "", *summary_table(e8["rows"])]
     if "audits" in out:
         a = out["audits"]
         lines += ["", "## Privacy audits", "",
