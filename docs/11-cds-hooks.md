@@ -31,6 +31,8 @@ Two released models are saved by the suite: `E7_eps3.npz` (patient-level DP, ε 
 
 Behaviour:
 
+- **ICU admission** is taken from, in order: an Encounter with `partOf` (an ICU stay inside a hospital stay); the earliest `location` entry that mentions an ICU; the encounter start (the card then warns that this may be the hospital admission); the first observation.
+- **Before hour 24** of the ICU stay the service returns an info card, "ICU mortality risk available from <time>", instead of a score, because the model only ever saw patients at hour 24. For replay, the latest observation with a supported status supplies the time after patient and ICU reference filtering. A test request may supply `context.now` explicitly.
 - Missing `patient` or `observations` in the prefetch → HTTP 412.
 - Fewer than 5 of the 18 measurements present → an info card saying there isn't enough ICU data.
 - Only Observations with status final, amended or corrected are used; units are converted to UCUM standard units; implausible values are dropped. This mirrors the training cohort.
@@ -39,12 +41,12 @@ Behaviour:
 
 ## Checks
 
-- `tests/test_cds.py`: discovery, a full request, the 412 path, and that features built from FHIR match the cohort features to 1e-6.
+- `tests/test_cds.py`: discovery, a full request, the 412 path, features built from FHIR matching the cohort features to 1e-6, the hour-24 wait, and the three ways of finding ICU admission.
 - A live call during development returned a card with 7.7% risk from 16 of 18 inputs.
 
 ## Known gaps
 
-1. **No 24-hour wait.** The model only saw patients who had been in the ICU for at least 24 hours, but the service scores anyone with 5 or more measurements. A patient at hour 3 gets a risk from 3 hours of data, a case the model never saw. Fix: score only once 24 hours have passed since ICU admission, or label the score provisional.
-2. **ICU admission time.** The service uses `encounter.period.start` as ICU admission. That is wrong if the EHR passes the whole hospital stay as the encounter. Fix: use the ICU encounter (with `partOf`) or the ICU location's period.
+1. ~~No 24-hour wait~~ and 2. ~~ICU admission time~~: fixed in v0.6 (#3).
 3. **Not connected to a real EHR.** Tested with synthetic FHIR requests only.
 4. **Actionability.** A mortality risk rarely changes one patient's care; a deterioration target would make the card more useful. See [Vision](01-vision-and-problem.md#honest-framing-where-wed-push-back-on-ourselves).
+5. **Where it doesn't mirror the cohort.** It reads only LOINC codings, while training also maps a hospital's local codes; it checks none of the cohort's rules on who is in; it scores with the network's intercept, not a hospital's own; and the model file carries the network's normalisation statistics, which aren't DP. Shown in [docs/22](22-how-it-works.md#9-risk-card-the-model-at-the-bedside-through-the-ehr), listed in [docs/13](13-known-gaps.md#decision-support-doc).

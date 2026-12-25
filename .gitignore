@@ -15,3 +15,6 @@ runs/
 *.ndjson
 *.ndjson.gz
 !harmonifl/mappings/*.csv
+
+# Private keys from `harmonifl pki init`.
+*.key

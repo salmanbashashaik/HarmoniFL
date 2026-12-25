@@ -6,8 +6,12 @@ federation is heterogeneous in *format* while ground truth is preserved.
 """
 from __future__ import annotations
 
+import csv
+import gzip
 import json
+import os
 import pathlib
+import shutil
 from dataclasses import asdict, dataclass
 
 import duckdb
@@ -75,6 +79,7 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
     stage = workdir / "staging"
     stage.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
+    con.execute(f"SET temp_directory = '{stage / 'tmp'}'")  # spilled rows stay here, not in the current folder
     stcm_names = load_source_to_concept_map(Vocabulary())
     labs = ", ".join("'" + x.replace("'", "''") + "'" for x in
                      stcm_names[stcm_names.source_vocabulary_id == "EICU_LAB"].source_code)
@@ -87,9 +92,11 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
         # Only the study's lab panel is in scope; other lab names never enter the OMOP node.
         "lab": f"SELECT patientunitstayid, labresultoffset, labname, labresult, labmeasurenamesystem "
                f"FROM {src('lab')} WHERE labresultoffset {window} AND labname IN ({labs})",
-        # eICU stores 5-minute vitals; hourly medians keep full-database staging laptop-sized.
-        "vitalPeriodic": f"SELECT patientunitstayid, (observationoffset // 60) * 60 AS observationoffset, {hourly} "
-                         f"FROM {src('vitalPeriodic')} WHERE observationoffset {window} GROUP BY 1, 2",
+        # eICU stores 5-minute vitals. Staging only labels each row with its hour, a streaming copy; the hourly
+        # medians are taken per hospital below, because over the whole table they need memory in proportion to
+        # it (docs/12, full-size rehearsal).
+        "vitalPeriodic": f"SELECT patientunitstayid, (observationoffset // 60) * 60 AS observationoffset, "
+                         f"{', '.join(eicu.VITAL_PERIODIC)} FROM {src('vitalPeriodic')} WHERE observationoffset {window}",
         "vitalAperiodic": f"SELECT patientunitstayid, observationoffset, "
                           f"{', '.join(eicu.VITAL_APERIODIC)} FROM {src('vitalAperiodic')} "
                           f"WHERE observationoffset {window}",
@@ -107,8 +114,10 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
         stays = f"(SELECT patientunitstayid FROM '{stage / 'patient.parquet'}' WHERE hospitalid = {hid})"
         tables = {"hospital": q(f"SELECT * FROM '{stage / 'hospital.parquet'}' WHERE hospitalid = {hid}"),
                   "patient": q(f"SELECT * FROM '{stage / 'patient.parquet'}' WHERE hospitalid = {hid}")}
-        for name in ("lab", "vitalPeriodic", "vitalAperiodic"):
+        for name in ("lab", "vitalAperiodic"):
             tables[name] = q(f"SELECT * FROM '{stage / (name + '.parquet')}' WHERE patientunitstayid IN {stays}")
+        tables["vitalPeriodic"] = q(f"SELECT patientunitstayid, observationoffset, {hourly} FROM "
+                                    f"'{stage / 'vitalPeriodic.parquet'}' WHERE patientunitstayid IN {stays} GROUP BY 1, 2")
         for df in tables.values():
             df.columns = [c.lower() for c in df.columns]
         h = tables["hospital"].iloc[0]
@@ -122,3 +131,32 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
     (workdir / "registry.json").write_text(json.dumps([asdict(i) for i in infos], indent=1))
     (workdir / "SOURCE").write_text("eicu")
     return infos
+
+
+def preflight_eicu(eicu_dir: str | pathlib.Path, out: str | pathlib.Path, min_free_gib: float,
+                   min_memory_gib: float) -> list[str]:
+    """Problems that would stop `build_network_from_eicu` partway: a column it reads is missing, too little
+    free disk where OUT goes, too little memory. Reads only each table's header line, and the messages
+    name only expected columns and machine sizes, never a value from the files."""
+    problems = []
+    for name, columns in eicu.COLUMNS.items():
+        path = pathlib.Path(eicu_dir) / f"{name}.csv.gz"
+        try:
+            with gzip.open(path, "rt", newline="") as f:
+                header = {c.strip().lower() for c in next(csv.reader(f))}
+        except (OSError, EOFError, StopIteration, UnicodeDecodeError, csv.Error):
+            problems.append(f"{path.name}: cannot read its header line")
+            continue
+        missing = [c for c in columns if c not in header]
+        if missing:
+            problems.append(f"{path.name}: missing columns {', '.join(missing)}")
+    disk = pathlib.Path(out).resolve()
+    while not disk.exists():
+        disk = disk.parent
+    free = shutil.disk_usage(disk).free / 2**30
+    if free < min_free_gib:
+        problems.append(f"{free:.1f} GiB free on the disk that will hold {out}; asked for {min_free_gib:g} GiB")
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    if memory < min_memory_gib:
+        problems.append(f"{memory:.1f} GiB of memory; asked for {min_memory_gib:g} GiB")
+    return problems

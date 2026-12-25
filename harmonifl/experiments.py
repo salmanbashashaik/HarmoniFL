@@ -18,8 +18,10 @@ import warnings
 from dataclasses import asdict, replace
 
 import duckdb
+import numpy as np
 
-from . import analytics, cohort, dq, fl, synth
+from . import analytics, cohort, dpsynth, dq, fl, secagg, synth
+from . import policy as policymod
 from .audit import inversion, lira, onerun
 from .dp import DPConfig
 from .ledger import Ledger
@@ -60,7 +62,13 @@ def prepare(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, faults: bool = 
             tables = synth.inject_fault(tables, hid, fault)
     infos = load_registry(workdir) if (workdir / "registry.json").exists() else build_network(
         tables, workdir, fhir_regions=fhir_regions, vocab=vocab)
-    reference = sum(dq.reference_contribution(duckdb.connect(i.db_path, read_only=True)) for i in infos)
+    contributions = {}
+    for i in infos:
+        con = duckdb.connect(i.db_path, read_only=True)
+        contributions[str(i.hospital_id)] = dq.reference_contribution(con)
+        con.close()
+    reference = dq.network_reference(contributions, {str(i.hospital_id): str(i.region) for i in infos},
+                                     min_k=BASE.min_k)
     gates, frames = {}, {"first": {}, "all": {}}
     for i in infos:
         con = duckdb.connect(i.db_path, read_only=True)
@@ -69,6 +77,48 @@ def prepare(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, faults: bool = 
         frames["all"][i.hospital_id] = cohort.build(con, vocab, cohort.CohortSpec(first_stay_only=False))
         con.close()
     return infos, gates, frames, faulty_ids
+
+
+def _load_policies(directory: pathlib.Path, infos, ledger: Ledger) -> dict | None:
+    """Per-hospital policy files (`harmonifl policy init`), if the network has them; their hashes
+    go into the ledger so every later release can be traced to the rules in force."""
+    if not directory.exists():
+        return None
+    policies = policymod.load_policies(directory, [i.hospital_id for i in infos])
+    for h, p in sorted(policies.items()):
+        ledger.append("policy", hospital=h, policy_hash=p.digest, policy=p.to_dict())
+    return policies
+
+
+def _policy_filter(infos, cfg: fl.FLConfig, policies: dict):
+    """Drop hospitals whose policy refuses this training run; tighten min_k to the strictest policy.
+
+    Local-only (E1) and centralised (E2) arms are simulation baselines: nothing leaves a hospital in
+    E1, and E2 would need raw rows to leave, which no real policy would allow, so neither is checked.
+    """
+    if cfg.mode in ("local", "central"):
+        return infos, cfg, []
+    settings = policymod.network_settings([policies[str(i.hospital_id)] for i in infos])
+    cfg = replace(cfg, min_k=max(cfg.min_k, settings["min_k"]))
+    eps = cfg.dp.epsilon if cfg.dp is not None else None
+    kept, refusals = [str(i.hospital_id) for i in infos], []
+    while True:  # removing a hospital can shrink a group below someone else's minimum
+        if cfg.mode == "flat":
+            groups = {"national": kept}
+        else:
+            groups: dict[str, list[str]] = {}
+            region = {str(i.hospital_id): str(i.region) for i in infos}
+            for h in kept:
+                groups.setdefault(region[h], []).append(h)
+            if cfg.thin_policy == "merge":
+                groups = secagg.merge_thin_groups(groups, cfg.min_k)
+        group_of = {h: len(m) for m in groups.values() for h in m}
+        now_kept, new_refusals = policymod.eligible(policies, kept, eps, group_of)
+        refusals += new_refusals
+        if len(now_kept) == len(kept):
+            break
+        kept = now_kept
+    return [i for i in infos if str(i.hospital_id) in kept], cfg, refusals
 
 
 def _nodes(infos, frames, keep=None):
@@ -146,22 +196,38 @@ def _log_release(ledger: Ledger, artifact: str, res: fl.RunResult, nodes: list[f
 def _row(name: str, res: fl.RunResult, ev: dict) -> dict:
     p = ev["pooled"]
     return {"experiment": name, "auroc": p.get("auroc"), "auprc": p.get("auprc"), "brier": p.get("brier"),
-            "cal_slope": p.get("cal_slope"), "worst_hospital_auroc": ev["worst_hospital_auroc"],
+            "cal_slope": p.get("cal_slope"), "cal_in_the_large": p.get("cal_in_the_large"), "ece": p.get("ece"),
+            "worst_hospital_auroc": ev["worst_hospital_auroc"], "n_test": p.get("n"),
             "epsilon_max": max(res.epsilons.values()) if res.epsilons else None,
             "best_round": res.best_round, "bytes_up": sum(res.bytes_up.values()) if res.bytes_up else 0,
-            "thin_groups": res.thin_groups, "seconds": round(res.seconds, 1)}
+            "thin_groups": res.thin_groups, "seconds": round(res.seconds, 1), "reliability": ev["reliability"]}
 
 
 def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None = None, seeds=(0,),
               epsilons=(1.0, 3.0, 8.0), audits: bool = True, faults: bool = True, gate: bool = True,
-              tune: bool = True) -> dict:
+              tune: bool = True, synthetic: bool = True) -> dict:
     workdir = pathlib.Path(workdir)
+    registry = workdir / "network" / "registry.json"
+    if registry.exists() and (audits or faults):
+        marker = registry.with_name("SOURCE")
+        if not marker.exists() or marker.read_text().strip() != "synthetic":
+            raise ValueError("Use --no-audits --no-faults for external networks")
     synth_cfg = synth_cfg or synth.SynthConfig()
     ledger = Ledger(workdir / "ledger.jsonl")
     all_infos, gates, frames, _ = prepare(workdir / "network", synth_cfg)
     # Public stand-in for hyperparameter search on DP arms: same generator, different seed, never real data.
     proxy_infos, _, proxy_frames, _ = prepare(workdir / "proxy_network", replace(synth_cfg, seed=synth_cfg.seed + 1000),
                                               fhir_regions=())
+    policies = _load_policies(workdir / "network" / "policies", all_infos, ledger)
+    refusals: list[dict] = []
+    if policies:  # a hospital that won't share even its quality summary can't join
+        for i in all_infos:
+            try:
+                policies[str(i.hospital_id)].check_output("dq_summary")
+            except policymod.PolicyRefusal as r:
+                refusals.append({**r.to_dict(), "request": "join study"})
+                ledger.append("refusal", **r.to_dict(), request="join study")
+        all_infos = [i for i in all_infos if str(i.hospital_id) not in {r["hospital"] for r in refusals}]
     infos = [i for i in all_infos if gates[i.hospital_id]["passed"]] if gate else all_infos
     if not infos:
         raise RuntimeError("every hospital failed the DQ gate; inspect results with --no-gate")
@@ -169,10 +235,13 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     source_file = workdir / "network" / "SOURCE"
     out = {"source": source_file.read_text() if source_file.exists() else "unknown",
            "network": [asdict(i) for i in all_infos], "dq": gates, "rows": [],
-           "gate_excluded": sorted(i.hospital_id for i in all_infos if i not in infos)}
+           "gate_excluded": sorted(i.hospital_id for i in all_infos if i not in infos),
+           "policies": {h: p.digest for h, p in policies.items()} if policies else None,
+           "policy_refusals": refusals}
 
-    out["feasibility"] = analytics.feasibility({f"h{i.hospital_id:03d}": i.db_path for i in infos},
-                                               cohort.CohortSpec(), epsilon=0.1, ledger=ledger)
+    out["feasibility"] = analytics.feasibility(
+        {f"h{i.hospital_id:03d}": i.db_path for i in infos}, cohort.CohortSpec(), epsilon=0.1, ledger=ledger,
+        policies={f"h{i.hospital_id:03d}": policies[str(i.hospital_id)] for i in infos} if policies else None)
     ledger.append("stats_release", what="feature means/stds for normalisation (sums per region)",
                   protection="secure aggregation at the regional tier; NOT differentially private")
     ledger.append("stats_release", what="intercept recalibration fitted on validation patients (sums per Newton step)",
@@ -194,7 +263,17 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
                       min_k=4, thin_policy=pol), "first") for pol in ("merge", "keep")]
     for seed in seeds:
         for name, cfg, which in arms:
-            res, nodes, k, tuned_on = _tuned(infos, frames[which], cfg, seed, tune,
+            arm_infos, cfg = infos, cfg
+            if policies:
+                arm_infos, cfg, arm_refusals = _policy_filter(infos, cfg, policies)
+                for r in arm_refusals:
+                    if seed == seeds[0]:
+                        out["policy_refusals"].append({**r, "request": name})
+                        ledger.append("refusal", **r, request=name)
+                if not arm_infos:
+                    print(f"  {name:42s} skipped: every hospital's policy refused it", flush=True)
+                    continue
+            res, nodes, k, tuned_on = _tuned(arm_infos, frames[which], cfg, seed, tune,
                                              proxy=(proxy_infos, proxy_frames[which]))
             _recalibrate(nodes, res)
             ev = fl.evaluate(nodes, res)
@@ -215,8 +294,10 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
                     "pooled_auroc_synthetic_or_local": ev["pooled"].get("auroc")})
             print(f"  {name:42s} seed {seed}: AUROC {ev['pooled'].get('auroc', float('nan')):.3f}", flush=True)
 
+    if synthetic:
+        out["rows"] += run_e12(infos, first, ledger, epsilons, seeds)
     if faults:
-        out["e8"] = run_e8(workdir, synth_cfg, ledger, clean=(infos, first))
+        out["e8"] = run_e8(workdir, synth_cfg, ledger, clean=(infos, first), seeds=seeds)
     if audits:
         out["audits"] = run_audits(infos, first, ledger)
     (workdir / "results.json").write_text(json.dumps(out, indent=1, default=str))
@@ -227,24 +308,106 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     return out
 
 
-def run_e8(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, ledger: Ledger, clean=None) -> dict:
+def run_e12(infos, frames, ledger: Ledger, epsilons=(1.0, 3.0, 8.0), seeds=(0,), delta: float = 1e-5) -> list[dict]:
+    """E12: share DP synthetic data instead of training together (see `dpsynth`).
+
+    Each hospital releases one (epsilon, delta)-DP synthetic copy of its training patients; one
+    logistic regression is trained on the pooled synthetic rows; then the same intercept
+    recalibration and the same evaluation on the hospitals' real test splits as every other arm.
+    Feature scaling uses the same secure-aggregated statistics as the federated arms.
+
+    E12 uses a different trainer from E2-E7 (a converged L2 logistic regression instead of a fixed
+    number of SGD rounds), so each seed also runs a reference arm with the same trainer on the
+    pooled *real* training rows and no privacy. E12 vs its reference isolates the cost of DP
+    synthesis; E12 vs E7 mixes the data route with the trainer and must be read with that caveat.
+
+    Two synthesizers run at every epsilon with the same noise: class-conditional one-way marginals
+    (`dpsynth.release`) and pairwise marginals on a fixed public tree (`dpsynth.release_tree`).
+    """
+    tree = dpsynth.public_tree(cohort.FEATURES)
+    generators = (
+        ("E12 DP synthetic data", "e12", "analytic Gaussian on class-conditional one-way marginals", dpsynth.release),
+        ("E12 tree DP synthetic data", "e12-tree", "analytic Gaussian on pairwise marginals of a fixed public tree",
+         lambda X, y, eps, d, rng: dpsynth.release_tree(X, y, tree, eps, d, rng)))
+    rows = []
+    for seed in seeds:
+        t0 = time.time()
+        nodes = _nodes(infos, frames)
+        norm = fl.federated_normalization(nodes, {"all": nodes}, use_secagg=True)
+        X_real = np.vstack([n.X["train"].numpy() for n in nodes])
+        y_real = np.concatenate([n.y["train"] for n in nodes])
+        no_noise = {tag: [gen(n.X["train"].numpy(), n.y["train"], None, delta,
+                              np.random.default_rng(fl._seed(f"{tag}-ref", seed, n.id))) for n in nodes]
+                    for _, tag, _, gen in generators}
+        refs = (("E12 reference: pooled real data, same trainer, no privacy", X_real, y_real),
+                ("E12 reference: pooled real data binned like E12, no privacy", dpsynth.binned(X_real), y_real),
+                ("E12 reference: same generator, no noise, no privacy",
+                 np.vstack([r.X for r in no_noise["e12"]]), np.concatenate([r.y for r in no_noise["e12"]])),
+                ("E12 reference: tree generator, no noise, no privacy",
+                 np.vstack([r.X for r in no_noise["e12-tree"]]),
+                 np.concatenate([r.y for r in no_noise["e12-tree"]])))
+        for name, X_fit, y_fit in refs:
+            res = fl.RunResult(replace(BASE, mode="central", seed=seed), dpsynth.fit_logreg(X_fit, y_fit), 0,
+                               norm=norm)
+            _recalibrate(nodes, res)
+            res.seconds = time.time() - t0
+            rows.append({**_row(name, res, fl.evaluate(nodes, res)), "seed": seed, "lr": None})
+            ledger.append("model_release", artifact_id=f"{name} seed{seed}",
+                          mode="pooled real rows (simulation only)",
+                          aggregation="raw rows would have to leave every hospital", epsilon_max=None)
+            print(f"  {name[:42]:42s} seed {seed}: AUROC {rows[-1]['auroc']:.3f}", flush=True)
+        for eps in epsilons:
+            nodes = _nodes(infos, frames)
+            norm = fl.federated_normalization(nodes, {"all": nodes}, use_secagg=True)
+            for label, tag, mechanism, gen in generators:
+                t0 = time.time()
+                releases = []
+                for n in nodes:
+                    rel = gen(n.X["train"].numpy(), n.y["train"], eps, delta,
+                              np.random.default_rng(fl._seed(tag, seed, eps, n.id)))
+                    releases.append(rel)
+                    ledger.append("synthetic_release", hospital=n.id, epsilon=eps, delta=delta, mechanism=mechanism,
+                                  unit_of_privacy="patient (first ICU stay)", sensitivity_l2=rel.sensitivity,
+                                  noise_multiplier=rel.noise_multiplier, synthetic_rows=int(len(rel.y)),
+                                  upload_bytes=rel.upload_bytes)
+                cfg = replace(BASE, mode="central", seed=seed)
+                res = fl.RunResult(cfg, dpsynth.fit_pooled(releases), 0, epsilons={n.id: eps for n in nodes},
+                                   bytes_up={n.id: r.upload_bytes for n, r in zip(nodes, releases)}, norm=norm)
+                _recalibrate(nodes, res)
+                res.seconds = time.time() - t0
+                name = f"{label}, pooled eps={eps:g}"
+                rows.append({**_row(name, res, fl.evaluate(nodes, res)), "seed": seed, "lr": None})
+                ledger.append("model_release", artifact_id=f"{name} seed{seed}", mode="pooled DP synthetic data",
+                              aggregation="synthetic rows uploaded once per hospital", mechanism="dp_synthetic",
+                              epsilon_max=eps, delta=delta, unit_of_privacy="patient (first ICU stay)",
+                              accountant="analytic Gaussian mechanism (Balle & Wang 2018), single release",
+                              noise_multiplier=releases[0].noise_multiplier, sensitivity_l2=releases[0].sensitivity,
+                              recalibration=getattr(res, "recalibration", None))
+                print(f"  {name:42s} seed {seed}: AUROC {rows[-1]['auroc']:.3f}", flush=True)
+    return rows
+
+
+def run_e8(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, ledger: Ledger, clean=None,
+           seeds=(0,)) -> dict:
     """Same hospitals, but four sites have realistic data faults. Every arm is evaluated on the
-    test sets of the same clean hospitals, so the arms are directly comparable."""
+    test sets of the same clean hospitals, so the arms are directly comparable. Runs once per
+    seed; no recalibration, so calibration damage from label drift stays visible."""
     infos, gates, frames, faulty = prepare(workdir / "network_faulty", synth_cfg, faults=True)
     clean_ids = [i.hospital_id for i in infos if i.hospital_id not in faulty]
     passed = [h for h, g in gates.items() if g["passed"]]
     cfg = replace(BASE, secagg="regional", rounds=BASE.rounds // 2, region_rounds=2)
-    rows = {}
+    rows = []
     arms = [("E8 faulty sites, no DQ gate", infos, frames["first"], None),
             ("E8 faulty sites, DQ gate on", infos, frames["first"], set(passed))]
     if clean is not None:
         arms.insert(0, ("E8 reference: no faults", clean[0], clean[1], None))
-    for name, arm_infos, arm_frames, keep in arms:
-        nodes = _nodes(arm_infos, arm_frames, keep)
-        res = fl.run(nodes, cfg)
-        eval_nodes = [n for n in nodes if n.info.hospital_id in clean_ids]
-        rows[name] = _row(name, res, fl.evaluate(eval_nodes, res))
-        _log_release(ledger, name, res, nodes, "none")
+    for seed in seeds:
+        for name, arm_infos, arm_frames, keep in arms:
+            nodes = _nodes(arm_infos, arm_frames, keep)
+            res = fl.run(nodes, replace(cfg, seed=seed))
+            eval_nodes = [n for n in nodes if n.info.hospital_id in clean_ids]
+            rows.append({**_row(name, res, fl.evaluate(eval_nodes, res)), "seed": seed, "lr": res.cfg.lr})
+            _log_release(ledger, f"{name} seed{seed}", res, nodes, "none")
     return {"faulty_sites": faulty, "gate_failed": sorted(set(gates) - set(passed)), "rows": rows}
 
 
@@ -290,26 +453,91 @@ def aggregate(rows: list[dict]) -> list[dict]:
         if not v:
             return None, None
         return float(sum(v) / len(v)), (float(statistics.stdev(v)) if len(v) > 1 else None)
-    return [{"experiment": name, "seeds": len(rs), "auroc": ms(rs, "auroc"), "worst": ms(rs, "worst_hospital_auroc"),
-             "cal_slope": ms(rs, "cal_slope"), "brier": ms(rs, "brier"), "epsilon_max": ms(rs, "epsilon_max")[0],
+    return [{"experiment": name, "seeds": len(rs), "auroc": ms(rs, "auroc"), "auprc": ms(rs, "auprc"),
+             "worst": ms(rs, "worst_hospital_auroc"),
+             "cal_slope": ms(rs, "cal_slope"), "citl": ms(rs, "cal_in_the_large"), "brier": ms(rs, "brier"),
+             "ece": ms(rs, "ece"), "epsilon_max": ms(rs, "epsilon_max")[0],
              "lrs": sorted({r["lr"] for r in rs if r.get("lr") is not None})} for name, rs in by.items()]
 
 
-def _pm(pair, nd=3) -> str:
+def _pm(pair, nd=3, sign="") -> str:
     mean, sd = pair
     if mean is None:
         return ""
-    return f"{mean:.{nd}f}" + (f" \u00b1 {sd:.{nd}f}" if sd is not None else "")
+    return f"{mean:{sign}.{nd}f}" + (f" \u00b1 {sd:.{nd}f}" if sd is not None else "")
 
 
-def summary_table(rows: list[dict]) -> list[str]:
-    lines = ["| Experiment | seeds | AUROC | worst-hospital AUROC | cal. slope | Brier | eps (max) | lr chosen |",
-             "|---|---|---|---|---|---|---|---|"]
+def _without_worst(lines: list[str], worst: bool) -> list[str]:
+    """worst=False drops the worst-hospital column: it is one hospital's own value, which may not be shared."""
+    head = next(i for i, line in enumerate(lines) if "| worst-hospital AUROC |" in line)
+    col = [c.strip() for c in lines[head].split("|")].index("worst-hospital AUROC")
+    if worst:
+        return lines
+    return [line if i < head else "|".join(c for k, c in enumerate(line.split("|")) if k != col)
+            for i, line in enumerate(lines)]
+
+
+def summary_table(rows: list[dict], worst: bool = True) -> list[str]:
+    lines = ["| Experiment | seeds | AUROC | AUPRC | worst-hospital AUROC | cal. slope | cal. in the large | Brier | "
+             "ECE | eps (max) | lr chosen |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for a in aggregate(rows):
-        lines.append(f"| {a['experiment']} | {a['seeds']} | {_pm(a['auroc'])} | {_pm(a['worst'])} | "
-                     f"{_pm(a['cal_slope'], 2)} | {_pm(a['brier'])} | {_fmt(a['epsilon_max'], 2)} | "
+        lines.append(f"| {a['experiment']} | {a['seeds']} | {_pm(a['auroc'])} | {_pm(a['auprc'])} | {_pm(a['worst'])} | "
+                     f"{_pm(a['cal_slope'], 2)} | {_pm(a['citl'], 2)} | {_pm(a['brier'])} | {_pm(a['ece'])} | "
+                     f"{_fmt(a['epsilon_max'], 2)} | "
                      f"{', '.join(f'{x:g}' for x in a['lrs'])} |")
-    return lines
+    return _without_worst(lines, worst)
+
+
+FEDERATED = ("E3", "E4", "E5", "E7", "E9", "E10", "E11")  # train across hospitals, on E2's cohort and test patients
+PAIRED = (("auroc", 3), ("auprc", 3), ("worst_hospital_auroc", 3), ("cal_slope", 2), ("cal_in_the_large", 2),
+          ("brier", 3), ("ece", 3))
+
+
+def paired_differences(rows: list[dict], reference: str = "E2 centralized") -> list[dict]:
+    """Each federated arm minus the centralised one, seed by seed: mean and sample SD of the differences.
+
+    A seed is paired only if both arms were tested on the same patients. Each hospital's split is the
+    same in every seed and arm, so that holds unless a hospital's policy left a hospital out of the
+    arm, which then has fewer test patients (`n_test`) than the centralised arm."""
+    ref = {r["seed"]: r for r in rows if r["experiment"] == reference}
+    pairs: dict[str, list[tuple[dict, dict]]] = {}
+    for r in rows:
+        e2 = ref.get(r["seed"])
+        if r["experiment"].split()[0] in FEDERATED and e2 is not None and r.get("n_test") == e2.get("n_test"):
+            pairs.setdefault(r["experiment"], []).append((r, e2))
+    out = []
+    for name, ps in pairs.items():
+        diffs = {"experiment": name, "seeds": len(ps)}
+        for key, _ in PAIRED:
+            d = [a[key] - b[key] for a, b in ps if a.get(key) is not None and b.get(key) is not None]
+            diffs[key] = ((float(sum(d) / len(d)), float(statistics.stdev(d)) if len(d) > 1 else None) if d
+                          else (None, None))
+        out.append(diffs)
+    return out
+
+
+def paired_table(rows: list[dict], worst: bool = True) -> list[str]:
+    """`paired_differences` as a report section; empty without a centralised arm and a federated one."""
+    diffs = paired_differences(rows)
+    if not diffs:
+        return []
+    lines = ["## Federated minus centralised, paired by seed", "",
+             "Each federated arm on E2's cohort (E3\u2013E5, E7, E9\u2013E11) minus E2, seed by seed: mean \u00b1 SD "
+             "of the differences. "
+             "Every seed tests the same patients, so the SD shows how much training varies, not how much the "
+             "test set could. Higher is better for " + ("AUROC, AUPRC and worst-hospital AUROC" if worst
+                                                       else "AUROC and AUPRC") + ", lower for Brier and ECE; "
+             "a calibration slope of 1 and calibration in the large (the calibration intercept with the slope "
+             "fixed at 1) of 0 are ideal. An arm a hospital's policy left a hospital out of is tested on fewer "
+             "patients and isn't paired.", "",
+             "| Arm minus E2 | seeds | AUROC | AUPRC | worst-hospital AUROC | cal. slope | cal. in the large | "
+             "Brier | ECE |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for d in diffs:
+        lines.append(f"| {d['experiment']} | {d['seeds']} | "
+                     + " | ".join(_pm(d[key], nd, sign="+") for key, nd in PAIRED) + " |")
+    return _without_worst(lines, worst)
 
 
 def report(out: dict) -> str:
@@ -321,14 +549,17 @@ def report(out: dict) -> str:
               "not its AUROC, with E5/E7. Non-private arms tune on real validation data; DP arms tune on a public "
               "synthetic proxy network and train once on the real hospitals, so their epsilon covers one private run. "
               "E10/E11 reuse E5/E7's model with each hospital's own intercept, fitted and kept on site. "
-              "Figures: `figures/privacy_utility.svg`, `figures/arms.svg`."]
+              "E12 trains on pooled DP synthetic data (one release per hospital at the same epsilon as E7), "
+              "so compare it with E7 at equal epsilon and with E2. "
+              "Figures: `figures/privacy_utility.svg`, `figures/arms.svg`, `figures/reliability.svg`."]
+    paired = paired_table(out["rows"])
+    if paired:
+        lines += ["", *paired]
     if "e8" in out:
         e8 = out["e8"]
         lines += ["", "## E8: harmonisation faults vs the DQ gate (evaluated on clean hospitals only)", "",
-                  f"Injected: {e8['faulty_sites']}. Gate excluded: {e8['gate_failed']}.", "",
-                  "| Arm | AUROC | Brier | cal. slope |", "|---|---|---|---|"]
-        for name, r in e8["rows"].items():
-            lines.append(f"| {name} | {_fmt(r['auroc'])} | {_fmt(r['brier'])} | {_fmt(r['cal_slope'], 2)} |")
+                  f"Injected: {e8['faulty_sites']}. Gate excluded: {e8['gate_failed']}. No recalibration, so "
+                  "calibration damage stays visible.", "", *summary_table(e8["rows"])]
     if "audits" in out:
         a = out["audits"]
         lines += ["", "## Privacy audits", "",

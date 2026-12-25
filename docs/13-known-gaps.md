@@ -1,16 +1,21 @@
 # 13. Known gaps and limitations
 
-Be upfront about these in reports, meetings and the oral defence. Each links to where it is discussed.
+Be upfront about these in reports, meetings and the oral defence. Each links to where it is discussed. Every open gap has a GitHub issue (#n); struck-through items were fixed in v0.6 or later.
 
 ## System and deployment
 
 | Gap | Impact | Fix |
 |---|---|---|
-| Everything runs as one program on one machine | It is a simulated federation, not a deployment | Split into separate hospital node processes and a coordinator that talk over the network ([next steps](14-meetings-and-next-steps.md)) |
-| No packaging for hospital install | Can't hand a node to a hospital | Container image for the node |
-| No steward console | Privacy officers can't approve studies or browse the ledger in a UI | Build after the node/coordinator split |
-| No per-hospital policy file | Rules (small-cell threshold, ε budget, allowed detail, consent) are hard-coded | Machine-readable policy per node (the "express policy" layer) |
-| In-process orchestration, not Flower | Not a standard framework | Wrapping `fl.local_train` in a Flower client is a stretch goal |
+| ~~Everything runs as one program on one machine~~ | Fixed in v0.7: hospital nodes and a coordinator over HTTP ([docs/17](17-networked-federation.md)) | — |
+| Still synthetic data on one machine | Not yet across real machines or real hospitals | Run nodes on separate machines; real eICU (#22–#24) |
+| Container image not yet built | Dockerfile and compose file are untested | Build and run them (#8) |
+| No steward console | Privacy officers can't approve studies or browse the ledger in a UI | #11 |
+| ~~No per-hospital policy file~~ | Fixed in v0.8 ([docs/18](18-policy-and-query.md)) | Consent and code-level generalisation are Topic 2 (#16) |
+| ~~Bearer tokens, not mTLS~~ | Fixed: mutual TLS with a local CA ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |
+| ~~A hospital doesn't make its own key~~ | Fixed: each hospital and the coordinator can make its own key and send a signing request, which `pki init` signs without seeing the key ([docs/17](17-networked-federation.md#each-hospitals-own-key)) | — |
+| No revocation; the CA's key isn't kept | Replacing or adding one certificate means new ones for everyone; the compose file still uses tokens | Revocation, which needs a CA key that is kept somewhere (#9) |
+| ~~A node's certificate isn't checked against the hospital it reports~~ | Fixed: the coordinator takes each node's hospital from its certificate and stops the study on a mismatch, a changed certificate or one hospital answering twice ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |
+| In-process orchestration, not Flower | Not a standard framework | Stretch (#21) |
 
 ## Data and harmonisation
 
@@ -18,7 +23,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 |---|---|
 | Synthetic data only so far | Numbers show the software works, not clinical performance |
 | eICU stay ordering assumed (discharge year, then hospital stay id) | Unverified on real eICU |
-| Race/ethnicity not mapped | Concept 0 |
+| ~~Race/ethnicity not mapped~~ | Fixed: eICU's one `ethnicity` field maps to OMOP race and ethnicity concepts, and a FHIR hospital sends it as US Core extensions that give the same person rows ([doc](06-harmonisation.md#race-and-ethnicity)) |
+| eICU records race and ethnicity in one field | A Hispanic patient's race, and everyone else's ethnicity, are unknown (concept 0) |
 | Vitals have implicit units in eICU | A Fahrenheit site is caught only by plausibility checks |
 | Missing lab units are assumed from eICU's usual unit | Share is reported by the gate; plausibility catches wrong guesses |
 | Only an OMOP subset, local concept ids until Athena is loaded | No concept hierarchies yet |
@@ -27,21 +33,36 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 
 | Gap | Impact |
 |---|---|
-| Network death-share counts summed in plain view in the simulator | Design says secure aggregation; code doesn't use it there |
-| Check values leave, including two raw counts that can be under 11 | Breaks the project's own small-cell rule at failing sites |
-| E8 is one seed and inconclusive | Can't claim the gate improves accuracy yet |
-| Thresholds not calibrated on real eICU | Gate may exclude too many or too few real hospitals |
+| ~~Network death-share counts summed in plain view~~ | Fixed in v0.6 (#1) |
+| ~~Raw counts under 11 could leave as check values~~ | Fixed in v0.6 (#2) |
+| ~~E8 has 2 seeds in the demo~~ | Fixed: 5 seeds; in every seed the faults shift calibration and the gate removes the shift, without improving ranking ([results](results/e8_e12_5_seeds.md), #4) |
+| Thresholds not calibrated on real eICU | Gate may exclude too many or too few real hospitals (#25) |
+| The ward-death check's value gives back a hospital's death counts | `ward_death_share_vs_network` leaves to four decimals, and the coordinator holds the network totals it is measured against, so it learns each hospital's share of deaths after ICU discharge. Together with the totals, the shares then fit only a few sets of counts: using the network totals alone, the coordinator gets the exact in-hospital deaths and deaths after ICU discharge, which the secure sum hid, of all 6 hospitals on the `--small` network and 5 of 15 on the demo network ([docs/22](22-how-it-works.md#2-quality-gate-each-hospital-checks-its-own-data-before-it-may-join)). Sending this check as pass/fail only, as the count checks are, would close it |
 
 ## Privacy ([doc](09-privacy.md))
 
 | Gap | Impact |
 |---|---|
-| Secure aggregation has no dropout recovery and assumes an honest-but-curious aggregator | A dropped hospital stalls the round; a malicious aggregator is out of scope |
+| Secure aggregation assumes an honest-but-curious aggregator | Up to n − t dropouts are recovered in the simulator and over HTTP ([doc](09-privacy.md#dropped-hospitals-double-masking)); a malicious aggregator is out of scope. Over HTTP every node's public keys reach the other nodes through the coordinator, unsigned, and a node checks only the threshold and the group's size, so a coordinator that gave a node encryption keys of its own in place of its peers', or listed members of its own making, could open that node's shares, rebuild its mask key and seed, and unmask its vector ([docs/22](22-how-it-works.md#5-secure-aggregation-the-sum-without-any-one-hospitals-vector)). Each member signing its keys for each sum with its hospital certificate's key, checked by every other member, would stop this |
+| ~~A networked study stops at its next plain call to a dead node~~ | Fixed: the coordinator leaves a node that stops answering out of the rest of the study (gate verdict, normalisation, rounds, epsilon, evaluation) and names it in the report and the ledger ([docs/17](17-networked-federation.md#secure-aggregation-over-http), #10) |
 | A single-hospital group isn't protected by secure aggregation | Flagged as thin; merge or keep (E9) |
-| Normalisation statistics are secure-aggregated but not DP | Stated in the ledger |
-| Laplace counts use numpy's sampler | Not hardened against floating-point attacks |
+| Normalisation statistics are secure-aggregated but not DP | Stated in the ledger. They are also exact counts: each group's sums give its numbers of training patients, of male patients and of patients missing each measurement, which nothing holds to the 11-count minimum. On docs/22's example network 8 of these regional counts are between 1 and 10, on the 15-hospital demo network 1, and a measurement that only one training patient in a group had would give that patient's own values ([docs/22](22-how-it-works.md#4-federated-learning-one-model-trained-where-the-rows-are)). The network's means and SDs also go out in every released model file (`fl.save_model`), which anyone running the risk card holds, while the card states only the training's DP guarantee: from the file alone, the means of the 0/1 features give the network's exact numbers of training patients, of men and of patients missing each measurement ([docs/22](22-how-it-works.md#9-risk-card-the-model-at-the-bedside-through-the-ehr)) |
+| ~~Laplace counts use numpy's sampler~~ | Fixed: counts get exact discrete Laplace noise, sampled in integer arithmetic with the operating system's cryptographic generator, so floating-point attacks don't apply ([doc](09-privacy.md#federated-analytics-analyticspy)) |
+| ~~Count noise comes from a seed anyone can know~~ | Fixed: each hospital draws fresh randomness for every count, and a node's `/count` ignores a caller's seed ([doc](09-privacy.md#federated-analytics-analyticspy)) |
+| ~~DP-SGD noise comes from the run's seed~~ | Fixed: a hospital node seeds its Poisson sampling and noise with fresh operating-system randomness for every training request, never with the coordinator's seed; only the simulator keeps seeded noise, for reproducible numbers ([doc](09-privacy.md#patient-level-differential-privacy-dppy-flpy)) |
+| ~~A node's DP-SGD noise comes from a 32-bit seed~~ | Fixed: torch keeps only 32 bits of a seed, so all 2^32 could be tried; a node no longer draws its sampling or noise from torch's generator at all (next row) ([doc](09-privacy.md#patient-level-differential-privacy-dppy-flpy)) |
+| ~~DP-SGD noise uses torch's ordinary generator~~ | Fixed: torch's Mersenne Twister isn't cryptographic and its Gaussian sampler isn't hardened against floating-point attacks. A hospital node now draws its Poisson sampling and noise from the operating system's cryptographic generator, each noise value the sum of four Gaussian samples, halved, as Opacus' `secure_mode` does, without the `torchcsprng` that `secure_mode` needs; Opacus' clipping, scaling and accounting are unchanged. Only the simulator keeps torch's seeded generator, for reproducible numbers ([doc](09-privacy.md#patient-level-differential-privacy-dppy-flpy)) |
+| ~~A node's evaluation summary gives its test-set size and death rate in plain view~~ | Fixed: a node sends them only if its test deaths and survivors are each 0 or at least its policy's `min_cell`, so on the demo network (1 to 9 test deaths per hospital) none does ([docs/17](17-networked-federation.md#node-api-v1)) |
+| A node's evaluation metrics are exact fractions of its test counts | AUROC is a whole number over deaths × survivors, and with one death AUPRC is 1 over that death's rank, so the two give the number of survivors: on the test network a hospital with 1 test death and 30 survivors sent values from which (1/AUPRC − 1)/(1 − AUROC) = 30. With more deaths the arithmetic is harder, but the values are still exact. The coordinator's report uses only AUROC; rounding the metrics, sending only AUROC, or withholding the metrics of hospitals with small counts would each change what the report can show |
 | Validation patients are not covered by DP | Round selection and recalibration use them without noise |
-| One-run audit uses input canaries and a pure-DP bound | Lower bounds are loose |
+| A node's DP noise follows the coordinator's config | `/train/setup` carries the target ε, δ, a noise multiplier and the plan of rounds, and a node calibrates σ from all of them, while its policy checks only the target ε. Under a policy that allows at most ε = 3, a coordinator can claim ε = 1 with a noise multiplier of 0 (no noise, so ε is infinite), claim ε = 1 at δ = 0.5 (noise worth ε ≈ 7.9 at δ = 1e-5), or plan one round and ask for twenty (ε 4.29), and the node trains every time. Its accountant tells the truth afterwards, but the ε reaches its ledger only when the coordinator calls `/train/epsilon`, every `/train/setup` starts the count again, and an infinite ε can't be sent, since JSON has no infinity ([docs/22](22-how-it-works.md#6-differential-privacy-a-bound-on-what-any-one-patient-can-change)). The threat model's coordinator follows the protocol, so this takes a cheating one. A node that kept its own δ, ignored a sent noise multiplier, refused a training request that would take its ε spent past its policy's maximum, and recorded σ and its ε spent with every update would close this |
+| ~~One-run audit uses a pure-DP bound~~ | Fixed: the bound is the paper's one for (ε, δ)-DP, which DP-SGD claims, so it can't accuse a correct implementation; at δ = 1e-5 it is about 0.001 lower ([doc](09-privacy.md#audits-audit)) |
+| The suite's one-run audit uses input canaries scored on the final model | Its lower bounds are loose: with noise off it finds ε ≥ 1.63 on the demo network (0.958 with its earlier, larger canaries), and at ε = 1 nothing. A white-box audit with gradient canaries now exists (`onerun.run_white_box`: ε ≥ 0.29 at ε = 1 on the test network, and it catches a node adding a quarter of its claimed noise), but `harmonifl suite` doesn't run it yet. It doesn't check the sampler or the clipping (a node that doesn't clip its patients' gradients at all gets exactly an honest node's result, [docs/22](22-how-it-works.md#7-audits-attacking-our-own-training-to-test-the-privacy-claims)), and a node adding half its claimed noise is caught only 5 to 12% of the time ([doc](09-privacy.md#audits-audit)) |
+| The privacy statement shows no audit | `Ledger.privacy_statement` lists an audit only under a model release with the same artifact id, and the suite records its audits as `local-dp-sgd-mechanism`, `aggregation-views` and the region's `-mlp`, which no release has, so the generated statement never mentions them ([example](results/demo_privacy_statement.md)), although docs/03 counts audits with a ledger-generated privacy statement among what HarmoniFL adds. Nothing acts on an audit's `violation` either. Listing the audits in a section of their own would close the first ([docs/22](22-how-it-works.md#7-audits-attacking-our-own-training-to-test-the-privacy-claims)) |
+| The ledger's hash chain can be computed again by whoever writes it | `verify()` catches an entry edited with its hash left as it was, but the hashes have no key and the last one is kept only in the file, so whoever can write a ledger can change or remove entries and hash the rest again, or drop the last entries, and it still verifies. A node's count budget, read back from its ledger, comes back unspent when its counts are dropped ([docs/22](22-how-it-works.md#8-ledger-a-record-of-every-release-and-the-statement-made-from-it)). Handing each new last hash to someone who doesn't write the ledger, or signing it, would make a rewrite show |
+| The privacy statement is a partial summary | A coordinator lacks node noise and step details. The statement labels missing fields, groups node releases and reports synthetic budgets separately. It does not compose overlapping training runs or account for every evaluation. |
+| The full privacy statement gives single hospitals' values | Its σ range and its most steps follow from the smallest and largest hospitals' training-set sizes, to within a batch of 32, so `privacy_statement.md` stays in the private run folder. ~~`harmonifl share` copied it into the shareable summary~~: fixed, the summary now leaves out those ranges and every entry naming a hospital ([docs/22](22-how-it-works.md#8-ledger-a-record-of-every-release-and-the-statement-made-from-it)) |
+| The gradient-inversion probe scores its views against different patients | Its score is the best cosine over the patients compared, which grows with their number: one hospital's update is scored against that hospital's patients, the regional sum against the region's and the random baseline against one hospital's. On docs/22's six hospitals the sum scores higher than one hospital's update (0.772 against 0.666), the reverse of the demo network (0.504 against 0.719), so reading the sum as less revealing rests on one network. A baseline over the same patients for each view would make them comparable ([docs/22](22-how-it-works.md#7-audits-attacking-our-own-training-to-test-the-privacy-claims)) |
 | Cross-site patients can lose up to k·ε | Measured by `crosssite-check` on real eICU |
 | Learning-rate grid is small (3 values) and DP arms tune on a proxy | The chosen rate may be suboptimal on real data; that's the price of an honest ε |
 
@@ -52,12 +73,19 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Calibration slope about 0.75 on synthetic data | About 3 deaths per feature; full Platt recalibration overfit (test slope 0.90 → 0.74), so intercept-only is the default |
 | Only 3 seeds in the demo | Use 5+ for the report |
 | Simple first-24-hour summary features | No trends |
+| The cohort requires a discharge location, but the label comes from the discharge status | A stay with a location and no status is kept and counted as a survivor. How often real eICU has that combination isn't known here ([docs/22](22-how-it-works.md#3-cohort-and-features-the-same-query-at-every-hospital-one-row-per-patient)) |
+| A feature with one value for every training patient keeps an SD of 1e-6 | `federated_normalization` and `coordinator.run` floor each variance at 1e-12, which makes such an SD exactly 1e-6, so their `std[std < 1e-6] = 1.0` never applies. The feature is 0 for every training patient after scaling, so without DP its weight stays at its random start, and a validation, test or bedside patient with another value is scaled to the clip at 6 instead of 1. On the synthetic networks these are the seven vitals' missing flags, and no synthetic patient lacks a vital, so no reported number changes; at the bedside a patient without a vital would get six times a random weight ([docs/22](22-how-it-works.md#4-federated-learning-one-model-trained-where-the-rows-are)). `<=` in place of `<` in both places would give such features an SD of 1 |
+| The reliability diagram needs every hospital's test predictions in one place | Only the simulator draws it ([docs/10](10-experiments-and-results.md)); the networked coordinator gets per-hospital summaries and draws none. A federated version would secure-aggregate per-bin sums over fixed risk bins, since deciles of predicted risk need the pooled predictions. Holding each bin's patients, deaths and survivors to the 11-count minimum would hide every bin on the demo network (257 test patients and 21 deaths in all), so the bins would need DP noise with an ε of their own |
+| E12's synthesizers treat measurements as independent given the outcome | The class-conditional one also ignores correlations within a measurement. The tree one keeps those and is better calibrated without noise and at ε = 3 and 8, but on the small network over 5 seeds it ranks slightly worse at ε = 3 and 8 and has the worst single runs ([docs/19](19-synthetic-vs-federated.md#tree-vs-class-conditional-synthesizer-small-synthetic-network-5-seeds)). Calibration is poor with either. The tree is fixed by hand, and MST's private tree choice and Private-PGM step are not implemented (#18) |
 
 ## Decision support ([doc](11-cds-hooks.md))
 
 | Gap | Impact |
 |---|---|
-| Doesn't wait for hour 24 of the ICU stay | Scores patients the model never saw |
-| Encounter start assumed to be ICU admission | Wrong if the EHR passes the hospital encounter |
+| ~~Doesn't wait for hour 24 of the ICU stay~~ | Fixed in v0.6 (#3) |
+| ~~Encounter start assumed to be ICU admission~~ | Fixed in v0.6 (#3); falls back with a warning |
 | Not tested against a real EHR | Synthetic requests only |
-| Mortality isn't very actionable at the bedside | Consider a deterioration target |
+| The card reads only LOINC codings | The training ingest also maps a hospital's local codes through the source-to-concept map, so at a hospital that sends local codes the card counts those measurements as missing, though that hospital trained with them: on the synthetic networks, the first West hospital's lactates and creatinines. The card also takes a quantity's `unit` when its `code` is missing, which training leaves out of the features. `test_cds_hooks_card_matches_federated_cohort_features` renders LOINC codes only ([docs/22](22-how-it-works.md#9-risk-card-the-model-at-the-bedside-through-the-ehr)) |
+| The card scores patients outside the cohort | It checks none of the cohort's rules (an adult, the first ICU stay, at least 24 hours in the ICU), so a child, a readmission or a patient who left the ICU before hour 24 gets a risk ([docs/22](22-how-it-works.md#9-risk-card-the-model-at-the-bedside-through-the-ehr)) |
+| The card uses the network's intercept | A hospital's own intercept (E13, [docs/21](21-calibration-study.md)) stays inside the hospital and no released model carries it, so the card can't use the repair E13 studies |
+| Mortality isn't very actionable at the bedside | Consider a deterioration target (#20) |

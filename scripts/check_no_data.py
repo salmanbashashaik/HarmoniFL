@@ -1,9 +1,12 @@
+#!/usr/bin/env python3
 """Pre-commit guard: refuse to commit anything that looks like patient-level data.
 
 The PhysioNet credentialed DUA forbids redistributing row-level (or derived row-level)
-eICU/MIMIC data. Run it as a git pre-commit hook:
+eICU/MIMIC data. Run it as a git pre-commit hook (it checks the staged files):
 
-    ln -s ../../scripts/check_no_data.py .git/hooks/pre-commit && chmod +x scripts/check_no_data.py
+    ln -s ../../scripts/check_no_data.py .git/hooks/pre-commit
+
+or on given files, e.g. a pull request's: python scripts/check_no_data.py $(git diff --name-only main...)
 """
 from __future__ import annotations
 
@@ -32,12 +35,13 @@ def offending(paths: list[str]) -> list[str]:
     return bad
 
 
-def main() -> int:
-    staged = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
-        capture_output=True, text=True, check=True,
-    ).stdout.split()
-    bad = offending(staged)
+def main(paths: list[str]) -> int:
+    if not paths:  # as a pre-commit hook: the staged files
+        paths = subprocess.run(
+            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
+            capture_output=True, text=True, check=True,
+        ).stdout.split()
+    bad = offending(paths)
     for line in bad:
         print(f"BLOCKED {line}", file=sys.stderr)
     if bad:
@@ -46,4 +50,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

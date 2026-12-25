@@ -18,7 +18,7 @@ flowchart TB
 
 ## 0. Feasibility counts (before any training)
 
-The study team first asks how many eligible patients each hospital has. Each hospital answers with a count plus Laplace noise (`analytics.dp_count`), and counts below 11 are suppressed. Every query is recorded in the ledger and spends privacy budget. Code: `harmonifl/analytics.py`.
+The study team first asks how many eligible patients each hospital has. Each hospital answers with a count plus discrete Laplace noise (`analytics.dp_count`), and counts below 11 are suppressed. Every query is recorded in the ledger and spends privacy budget. Code: `harmonifl/analytics.py`.
 
 ## 1. Ingest
 
@@ -39,7 +39,7 @@ About a dozen checks run inside the hospital: codes mapped, units correct, measu
 
 ## 4. Build the dataset
 
-One query, run identically at every hospital: adults, ICU stay of at least 24 hours, discharge status recorded, first ICU stay only. Each row holds 74 numbers (age, sex, mean/min/max of 18 measurements over the first 24 hours, and 18 missing flags) and a label (died during that hospital admission). Details: [Cohort and features](08-cohort-and-features.md).
+One query, run identically at every hospital: adults, ICU stay of at least 24 hours, discharge location recorded, first ICU stay only. Each row holds 74 numbers (age, sex, mean/min/max of 18 measurements over the first 24 hours, and 18 missing flags) and a label (died during that hospital admission). Details: [Cohort and features](08-cohort-and-features.md).
 
 ## 5. Train locally with privacy
 
@@ -68,10 +68,11 @@ The released model is served by an HL7 CDS Hooks service. When a clinician opens
 
 | Leaves the hospital | Protection |
 |---|---|
-| Quality-check results (pass/fail plus check values) | Aggregates only, no rows (see gaps in the quality-gate doc) |
-| Feasibility counts | Laplace noise, counts under 11 suppressed |
-| Sums for normalisation and the network death-share reference | Secure aggregation (normalisation); plain sum in the simulator (reference, a known gap) |
+| Quality-check results (pass/fail plus check values) | Aggregates only; raw counts only as pass/fail |
+| Feasibility counts | Discrete Laplace noise, counts under 11 suppressed |
+| Sums for normalisation and the network death-share reference | Secure aggregation |
 | Masked model updates | Secure aggregation + DP-SGD |
+| One-time public keys and Shamir shares of the hospital's mask key and self-mask seed | Shares are encrypted to the hospital that holds them; revealed only to remove masks at the end of a round, never both secrets of one hospital ([docs/09](09-privacy.md#dropped-hospitals-double-masking)) |
 | The final model | DP-SGD, audited |
 
 Patient rows never leave.

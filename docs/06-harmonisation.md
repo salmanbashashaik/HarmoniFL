@@ -10,10 +10,10 @@ Each hospital gets its own DuckDB file with these tables (`harmonifl/omop.py`):
 
 | Table | Holds |
 |---|---|
-| `concept` | The concepts used (LOINC measurements, UCUM units, gender, visit types) |
+| `concept` | The concepts used (LOINC measurements, UCUM units, gender, race and ethnicity, visit types) |
 | `source_to_concept_map` | Local names and codes → standard concepts (Usagi-style) |
 | `care_site` | The hospital |
-| `person` | One row per patient (hashed id, year of birth, gender) |
+| `person` | One row per patient (hashed id, year of birth, gender, race and ethnicity) |
 | `visit_occurrence` | Hospital stays, with discharge disposition |
 | `visit_detail` | ICU stays inside a hospital stay |
 | `measurement` | Labs and vitals: concept, value, unit, time, source value |
@@ -74,9 +74,32 @@ Concept ids are local placeholders in the 2,000,000,000+ range until the real OH
 - an Encounter with `partOf` is an ICU stay (`visit_detail`), otherwise a hospital stay (`visit_occurrence`);
 - datetimes carry a time zone (`+00:00`), as FHIR requires.
 
+## Race and ethnicity
+
+eICU records race and ethnicity in one field, `ethnicity`. Each value maps to the OMB category it names, and that category to its OMOP standard concept, as in the [HL7 FHIR-to-OMOP guide](https://hl7.org/fhir/uv/omop/INFORMATIVE1/en/RaceAndEthnicity.html):
+
+| eICU `ethnicity` | OMB category | `race_concept_id` | `ethnicity_concept_id` |
+|---|---|---|---|
+| Caucasian | 2106-3 White | 8527 | 0 |
+| African American | 2054-5 Black or African American | 8516 | 0 |
+| Asian | 2028-9 Asian | 8515 | 0 |
+| Native American | 1002-5 American Indian or Alaska Native | 8657 | 0 |
+| Hispanic | 2135-2 Hispanic or Latino | 0 | 38003563 |
+| Other/Unknown, or blank | none | 0 | 0 |
+
+The half a value doesn't name stays 0, unknown: a Hispanic patient's race, and everyone else's ethnicity (reading "Caucasian" as "not Hispanic" would be a guess). The eICU string is kept as `race_source_value`. These are standard OMOP ids already, like gender's, and `vocab.verify_standard_ids` checks their names against an Athena download.
+
+A FHIR hospital sends the same thing on each Patient as the [US Core](https://hl7.org/fhir/us/core/StructureDefinition-us-core-race-definitions.html) `us-core-race` and `us-core-ethnicity` extensions: the OMB category as `ombCategory` (code system `urn:oid:2.16.840.1.113883.6.238`), and eICU's string as the race extension's `text`, which US Core requires and `to_omop` keeps as `race_source_value`. Ingest follows the FHIR-to-OMOP guide and OHDSI's [THEMIS convention](https://ohdsi.github.io/Themis/multiple_races_per_person.html):
+
+- one OMB category gives its concept, from all five race categories and both ethnicity categories;
+- several races give 1546847, "More than one race";
+- null flavours (`UNK`, `ASKU`) and codes from other systems name no category, so they give 0.
+
+Not done: the guide also writes each of several races to OBSERVATION, a table this subset doesn't have, and `detailed` codes are not read. Nothing uses these columns yet: race and ethnicity are not model features, and no query groups by them.
+
 ## Real eICU staging (`network.build_network_from_eicu`)
 
-For credentialed eICU-CRD on your own machine: the large tables are staged to Parquet keeping only the 11 in-scope labs, the window −1440 to +2880 minutes around ICU admission, and hourly medians of the 5-minute vitals. Then one OMOP database is built per hospital with at least `--min-stays` stays (500 by default in the runbook). See the [runbook](12-real-eicu-runbook.md).
+For credentialed eICU-CRD on your own machine: the large tables are staged to Parquet keeping only the 11 in-scope labs, the window −1440 to +2880 minutes around ICU admission, and each 5-minute vital labelled with its hour. Then one OMOP database is built per hospital with at least `--min-stays` stays (500 by default in the runbook), from that hospital's hourly medians of the vitals, so memory follows the largest hospital rather than the whole table. See the [runbook](12-real-eicu-runbook.md).
 
 ## How harmonisation quality is measured
 
@@ -91,5 +114,7 @@ All of these are checks in the [data-quality gate](07-data-quality-gate.md).
 
 - `test_fhir_path_equals_eicu_path`: same ids, times, values and units from both paths.
 - `test_fhir_resources_validate_as_r4`: rendered resources validate against R4 models.
+- `test_race_and_ethnicity_reach_omop_by_both_paths`: every eICU `ethnicity` value, and a blank, gets the concepts in the table above, and a FHIR hospital's US Core extensions (valid R4, in US Core's shape) give the same concepts and source value.
+- `test_fhir_race_and_ethnicity_follow_the_fhir_to_omop_guide`: several races, null flavours, another code system, and the OMB categories eICU never gives.
 - `test_si_units_are_converted`: SI-unit hospitals end up in standard units.
 - `test_node_dbs_hold_only_their_hospital`: each database holds only its own hospital.

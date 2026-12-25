@@ -1,0 +1,55 @@
+# Prepare with scripts/compose_demo.py. Set HOST_UID and HOST_GID on Linux
+# if the owner of runs/compose is not 1000:1000.
+x-node: &node
+  build: .
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  healthcheck:
+    test: ["CMD", "python", "-c", "import os,httpx; httpx.get('http://127.0.0.1:9001/v1/info', headers={'Authorization':'Bearer '+os.environ['HARMONIFL_NODE_TOKEN']}).raise_for_status()"]
+    interval: 5s
+    retries: 20
+    timeout: 5s
+services:
+  hospital1:
+    <<: *node
+    env_file: ./runs/compose/site1/token.env
+    volumes:
+      - ./runs/compose/network/h001/omop.duckdb:/network/omop.duckdb:ro
+      - ./runs/compose/site1/registry.json:/network/registry.json:ro
+      - ./runs/compose/site1/logs:/ledgers
+    command: [node, serve, --network, /network, --hospital, "1", --host, 0.0.0.0, --ledger, /ledgers/events.jsonl]
+  hospital2:
+    <<: *node
+    env_file: ./runs/compose/site2/token.env
+    volumes:
+      - ./runs/compose/network/h002/omop.duckdb:/network/omop.duckdb:ro
+      - ./runs/compose/site2/registry.json:/network/registry.json:ro
+      - ./runs/compose/site2/logs:/ledgers
+    command: [node, serve, --network, /network, --hospital, "2", --host, 0.0.0.0, --ledger, /ledgers/events.jsonl]
+  hospital3:
+    <<: *node
+    env_file: ./runs/compose/site3/token.env
+    volumes:
+      - ./runs/compose/network/h003/omop.duckdb:/network/omop.duckdb:ro
+      - ./runs/compose/site3/registry.json:/network/registry.json:ro
+      - ./runs/compose/site3/logs:/ledgers
+    command: [node, serve, --network, /network, --hospital, "3", --host, 0.0.0.0, --ledger, /ledgers/events.jsonl]
+  hospital4:
+    <<: *node
+    env_file: ./runs/compose/site4/token.env
+    volumes:
+      - ./runs/compose/network/h004/omop.duckdb:/network/omop.duckdb:ro
+      - ./runs/compose/site4/registry.json:/network/registry.json:ro
+      - ./runs/compose/site4/logs:/ledgers
+    command: [node, serve, --network, /network, --hospital, "4", --host, 0.0.0.0, --ledger, /ledgers/events.jsonl]
+  coordinator:
+    build: .
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    depends_on:
+      hospital1: {condition: service_healthy}
+      hospital2: {condition: service_healthy}
+      hospital3: {condition: service_healthy}
+      hospital4: {condition: service_healthy}
+    volumes:
+      - ./runs/compose/nodes.json:/nodes.json:ro
+      - ./runs/compose/run:/run-output
+    command: [coordinate, --nodes, /nodes.json, --out, /run-output, --mode, flat, --epsilon, "3"]

@@ -49,7 +49,8 @@ Do not use discharge-coded diagnoses as predictors (they inflated AUROC by 0.038
   2. An honest-but-curious national coordinator: sees only regional sums and noisy counts.
   3. An outside user of the released model running membership inference: mitigated by DP, tested with LiRA and a one-run audit.
   4. A regional aggregator colluding with all but one hospital in a thin region: secure aggregation no longer helps, only local DP does (E9).
-- **Out of scope:** malicious or poisoning hospitals, side channels, trusted hardware, real network transport security.
+  5. An outside attacker on the network between hospital nodes and the coordinator: mitigated by mutual TLS in the networked mode, where a node answers only the coordinator's certificate ([docs/17](17-networked-federation.md#authentication-mutual-tls)).
+- **Out of scope:** malicious or poisoning hospitals, side channels, trusted hardware, a stolen coordinator or node private key.
 
 ## Experiment plan (as designed)
 
@@ -75,17 +76,21 @@ Protocol hygiene borrowed from Tertulino et al. (2026): patient-level splits ins
 |---|---|---|
 | Pfohl, Dai & Heller (2019) | FedAvg ± DP-SGD across 31 eICU hospitals | No hierarchy, no secure aggregation, no standards layer, record-level DP, no audits |
 | Tertulino et al. (2026) | Seven aggregation strategies on 49 eICU hospitals | No privacy mechanisms, no harmonisation layer |
+| Kerkouche et al. (2021) | FL with record-level DP-SGD (ε = 1, 2, 4) and compressed updates across 314 Premier hospitals | No calibration reported |
+| FedSelect-ME (Vatani & Ebrahimi Atani, 2025) | Hierarchical FL on eICU with five regional edges, homomorphic-encryption secure aggregation and noise at the edges | No ε or δ reported, no calibration |
 | FeederNet (Lee et al., 2023) | FL on a Korean OMOP network | No DP or audits |
 | Mateus et al. (2024) | OMOP + FL for nine Dutch dementia cohorts | Flat, no DP audits |
 | EHRFL (2024) | FL across EHR schemas via text | Bypasses standards |
 
-What HarmoniFL adds, to our knowledge: a quality gate placed before secure aggregation; per-tier secure aggregation on eICU's real census regions, including thin ones; patient-level DP by construction with a record-vs-patient comparison; audits as acceptance tests with a ledger-generated privacy statement; and a measured comparison of harmonisation errors against DP noise.
+Hierarchical FL with secure aggregation and DP on eICU's regions has been done (FedSelect-ME), so it is not claimed as new. What HarmoniFL adds, to our knowledge: the per-hospital calibration cost of patient-level DP and what each hospital can repair on site ([docs/21](21-calibration-study.md)); a quality gate placed before secure aggregation; patient-level DP by construction with a record-vs-patient comparison; audits as acceptance tests with a ledger-generated privacy statement; and a measured comparison of harmonisation errors against DP noise.
 
 ## Key references
 
 - Pollard et al. (2018). The eICU Collaborative Research Database. Scientific Data. https://www.nature.com/articles/sdata2018178
 - Pfohl, Dai & Heller (2019). Federated and differentially private learning for EHRs. https://arxiv.org/pdf/1911.05861
 - Tertulino et al. (2026). https://arxiv.org/pdf/2610.17265
+- Kerkouche et al. (2021). Privacy-preserving and bandwidth-efficient federated learning: an application to in-hospital mortality prediction. CHIL 2021. https://doi.org/10.1145/3450439.3451859
+- Vatani & Ebrahimi Atani (2025). FedSelect-ME: a secure multi-edge federated learning framework with adaptive client scoring. https://arxiv.org/abs/2511.01898
 - HL7 FHIR-to-OMOP (Vulcan) implementation guide. https://hl7.org/fhir/uv/omop/INFORMATIVE1/en/
 - PhysioNet FAQ on credentialed access. https://physionet.org/about/faqs/
 - Opacus. https://github.com/meta-pytorch/opacus

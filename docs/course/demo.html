@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HarmoniFL · Moving a model between hospitals</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3ee;color:#123734;font:clamp(16px,1.5vw,24px)/1.45 system-ui,sans-serif}
+header,footer,main{width:min(1150px,89vw);margin:auto}header,footer{display:flex;justify-content:space-between;align-items:center;gap:1em;padding:1.1em 0;border-bottom:1px solid #b9c9c2}
+header b{font-size:1.14em;letter-spacing:-.04em}header span,small,.label,footer span{font-size:.72em;font-weight:650;letter-spacing:.06em}
+main{min-height:72vh;display:grid;align-items:center}section{display:none;padding:1.6em 0}section.active{display:block}
+h1,h2{font-size:clamp(32px,4.2vw,68px);letter-spacing:-.047em;line-height:1.075;max-width:21em;margin:.32em 0 .55em;text-wrap:balance}
+h1{font-size:clamp(42px,6vw,90px);max-width:16em}p{max-width:49em;margin:.9em 0}.label{color:#016c65;text-transform:uppercase}
+strong{color:#006961}button,select{font:inherit;font-size:.83em;cursor:pointer;border:1px solid #64837c;border-radius:6px;background:transparent;color:inherit;padding:.6em 1em}button:hover,button:focus-visible,button.on,#next{background:#103f3b;color:white}
+button:disabled{opacity:.45;cursor:auto}footer{border:0;border-top:1px solid #b9c9c2}footer div{display:flex;gap:.6em}
+.band{background:#0f403e;color:white;padding:1.2em 1.35em;border-radius:10px;margin:1em 0;display:flex;align-items:center;justify-content:space-between;gap:1em}
+.band b{font-size:2.1em;letter-spacing:-.045em;color:#baf3da;line-height:1.2;white-space:nowrap}
+.site{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin:1.4em 0}.site b{border-top:5px solid #138678;padding:.7em 0;width:18%}.site span{display:block;font-weight:450;font-size:.84em}.site b:nth-child(4){border-color:#b75128}.site b:last-child{border-color:#4653a0}
+.row{display:grid;grid-template-columns:25% 1fr 12%;gap:1em;align-items:center;margin:.58em 0;font-size:.92em;font-variant-numeric:tabular-nums}.row i{display:block;background:#178575;height:.85em}.row div{background:#dae4df}.row b{text-align:right}.row:nth-child(2) i{background:#475ca2}
+code{display:block;color:#c5f3e4;background:#153936;padding:.8em 1.2em;border-radius:5px;white-space:pre-wrap;font-size:.83em}
+small{display:block;color:#49625b;letter-spacing:.01em;font-weight:500;margin-top:.8em}.num{font-variant-numeric:tabular-nums}.controls{display:flex;flex-wrap:wrap;gap:.5em}
+@media(min-width:651px){body{font-size:clamp(15px,min(1.5vw,2.4vh),24px)}h2{font-size:clamp(30px,min(4.2vw,6.6vh),68px)}}
+@media(max-width:650px){.site b{width:47%}.band{flex-wrap:wrap}.row{grid-template-columns:34% 1fr 16%;gap:.5em}header span{max-width:48%;text-align:right}footer span{font-size:.67em}main{min-height:68vh}}
+.print{display:none}
+@media print{header,footer,.controls,#orders,#metrics,#explain{display:none}.print{display:table;border-collapse:collapse;width:100%;text-align:left}td,th{padding:.45em;border-bottom:1px solid #aac4bc}td{text-align:right;font-variant-numeric:tabular-nums}section,section.active{display:block;break-after:page;padding:1em 0}section:last-child{break-after:auto}main{display:block}body{font-size:13pt;print-color-adjust:exact}h1,h2{font-size:32pt}@page{size:landscape;margin:10mm}}
+</style>
+<header><b>HarmoniFL</b><span>CS 792 &nbsp; / &nbsp; SYNTHETIC ICU STUDY</span></header>
+<main>
+<section class="active">
+<div class="label">University of Waterloo &nbsp; · &nbsp; Winter 2027</div>
+<h1>Does the order of hospitals change what a model learns?</h1>
+<p>We trained an ICU mortality model inside simulated hospitals and tested it at a hospital that never participated in training.</p>
+<small>Krish Patel &nbsp; · &nbsp; Shaik Salman Basha &nbsp; · &nbsp; Hrutil Patel</small>
+</section>
+<section>
+<div class="label">01 &nbsp; / &nbsp; A hospital can decline</div>
+<h2>Each hospital decides what can leave.</h2>
+<p>Five processes communicate over local TCP connections. Each reads one OMOP database, checks permission for the study and selects consenting patients.</p>
+<div class="site"><b>01<span>Train · noisy count</span></b><b>02<span>Train · eligible</span></b><b>03<span>Train · eligible</span></b><b>04<span>Export blocked</span></b><b>05<span>Evaluate only</span></b></div>
+<code>harmonifl federate --out runs/live</code>
+<p id="live"></p>
+<small>This demonstration uses one target and a separate public scaling fixture. The transfer of weights has no differential privacy guarantee.</small>
+</section>
+<section>
+<div class="label">02 &nbsp; / &nbsp; Study design</div>
+<h2>Reserve an entire hospital before training.</h2>
+<div class="band"><b id="runs"></b><div>Three five-hospital networks × five held-out hospitals × five training seeds × six methods</div></div>
+<p>Use the first 24 hours of an adult’s first ICU stay if eligible. Predict whether the patient dies during that hospital admission.</p>
+<p>Each sequential method passes the updated weights to the next hospital. FedAvg combines updates from a common starting model. The held-out site contributes no training statistics or validation feedback.</p>
+<small>Five rounds of logistic regression. Training folds overlap, so the runs are not independent samples.</small>
+</section>
+<section>
+<div class="label">03 &nbsp; / &nbsp; Paired order comparison</div>
+<h2>The preferred order changes across networks.</h2>
+<div class="controls" id="net"></div>
+<div id="orders"></div><table class="print" id="orderTable"></table>
+<div class="band"><b id="wins"></b><div id="pair"></div></div>
+<small>AUROC from 0.70 to 0.80. Each network mean covers 25 matched combinations of target hospital and training seed.</small>
+</section>
+<section>
+<div class="label">04 &nbsp; / &nbsp; Prediction quality</div>
+<h2>Ranking patients and estimating risk are different tasks.</h2>
+<div class="controls"><button id="auc" class="on">AUROC ↑</button><button id="brier">Brier score ↓</button></div>
+<div id="metrics"></div><table class="print" id="metricTable"></table>
+<p id="explain"></p>
+<small>The surrogate uses independently generated features within each outcome group. This can distort relationships between clinical measurements.</small>
+</section>
+<section>
+<div class="label">05 &nbsp; / &nbsp; Fault injection</div>
+<h2>Finding errors did not guarantee better predictions.</h2>
+<div id="faults"></div>
+<p id="caught"></p>
+<small>AUROC from 0.70 to 0.80. Separate 15-hospital simulation with five training seeds. Test patients are from clean participating sites. The privacy budget applies to local training only.</small>
+</section>
+<section>
+<div class="label">06 &nbsp; / &nbsp; Interpretation</div>
+<h2>What should a hospital ask before joining?</h2>
+<p><strong>Can it release the weights?</strong> Keeping records local still leaves a model transfer for the hospital to approve.</p>
+<p><strong>Does another visit hurt earlier sites?</strong> <span id="retention"></span></p>
+<p><strong>Can a site correct one mapping?</strong> The next experiment should compare local repair with excluding the entire hospital.</p>
+<small>Research simulation only. All results use generated patients. No clinical deployment or real hospital validation. Methods, sources and AI disclosure are in the repository.</small>
+</section>
+</main>
+<footer><span id="progress" aria-live="polite"></span><div><button id="prev">Back</button><button id="next">Next →</button></div></footer>
+<script src="results.js"></script>
+<script>
+const $=id=>document.getElementById(id), R=results, pages=[...document.querySelectorAll('section')];
+let page=0;
+function show(n){
+ page=Math.min(pages.length-1,Math.max(0,n));
+ pages.forEach((p,i)=>p.classList.toggle('active',i===page));
+ $('progress').textContent=(page+1)+' / '+pages.length+'   ·   SYNTHETIC DATA';
+ $('prev').disabled=!page; $('next').disabled=page===pages.length-1; window.scrollTo(0,0);
+}
+$('prev').onclick=()=>show(page-1);$('next').onclick=()=>show(page+1);
+document.onkeydown=e=>{if(e.key==='ArrowLeft')show(page-1);if(e.key==='ArrowRight')show(page+1)};
+const names=['Forward','Reverse','Shuffled','FedAvg','Pooled','Surrogate'];
+const f=v=>v.toFixed(3);
+function bars(id,labels,values,min,max){
+ $(id).innerHTML=labels.map((label,i)=>'<div class="row"><span>'+label+'</span><div><i style="width:'+Math.min(100,Math.max(0,100*(values[i]-min)/(max-min)))+'%"></i></div><b>'+f(values[i])+'</b></div>').join('');
+}
+$('runs').textContent=R.runs+' runs';
+$('live').textContent='On hospital 05, AUROC was '+f(R.live[0])+' for equal-site averaging, '+f(R.live[1])+' forward and '+f(R.live[2])+' reverse. All three were below 0.5.';
+$('wins').textContent=R.wins+' / '+R.pairs;
+$('pair').textContent='paired runs favoured forward order. The mean absolute AUROC difference was '+f(R.gap)+'.';
+Object.entries(R.networks).forEach(([seed,a],i)=>{
+ const b=document.createElement('button'); b.textContent='Network '+(i+1);
+ b.onclick=()=>{Array.from($('net').children).forEach(x=>x.classList.toggle('on',x===b));bars('orders',names.slice(0,3),a,.70,.80)};
+ $('net').append(b);if(!i)b.click();
+});
+function metric(auc){
+ $('auc').classList.toggle('on',auc);$('brier').classList.toggle('on',!auc);
+ bars('metrics',names,auc?R.auroc:R.brier,0,auc?1:.2);
+ $('explain').textContent=auc?'The surrogate ranks patients best by average AUROC. Switch to Brier score to check probability errors.':'The surrogate has the largest mean squared probability error. Forward order has the smallest in this run.';
+}
+$('auc').onclick=()=>metric(true);$('brier').onclick=()=>metric(false);metric(true);
+bars('faults',['Clean','Faults','Exclude sites','DP training'],R.faults,.70,.80);
+$('caught').textContent='The checks caught '+R.caught+' of 4 injected faults. Excluding those sites moved mean AUROC from '+f(R.faults[1])+' to '+f(R.faults[2])+'.';
+$('retention').textContent='During the final cycle, mean earlier-site log loss increased by '+R.retention[0].toFixed(4)+' forward and '+R.retention[1].toFixed(4)+' in reverse. These changes are small.';
+function table(id,labels,groups){
+ $(id).innerHTML='<tr><th>Method</th>'+labels.map(l=>'<th style="text-align:right">'+l+'</th>').join('')+'</tr>'+
+ names.slice(0,groups[0].length).map((m,i)=>'<tr><th>'+m+'</th>'+groups.map(g=>'<td>'+f(g[i])+'</td>').join('')+'</tr>').join('');
+}
+table('orderTable',['Network 1','Network 2','Network 3'],Object.values(R.networks).map(a=>a.slice(0,3)));
+table('metricTable',['Mean AUROC ↑','Mean Brier score ↓'],[R.auroc,R.brier]);
+show(0);
+</script>
+</html>

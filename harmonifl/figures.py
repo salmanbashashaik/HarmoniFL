@@ -1,7 +1,9 @@
-"""Two figures for the demo and documentation, drawn as standalone SVG from results.json.
+"""Three figures for the demo and documentation, drawn as standalone SVG from results.json.
 
 privacy_utility.svg  pooled and worst-hospital AUROC against the privacy budget (mean +/- SD)
 arms.svg             pooled AUROC for each experiment arm, in pipeline order (mean +/- SD)
+reliability.svg      one reliability diagram per arm: observed death rate against mean predicted
+                     risk in each decile of the pooled test set (mean +/- SD over seeds)
 
 SVG keeps them sharp in slides and documents; hovering a mark shows its values. Colours are
 the first two categorical slots of a validated colour-blind-safe palette; both series are also
@@ -12,6 +14,7 @@ from __future__ import annotations
 import html
 import math
 import pathlib
+import statistics
 
 from .experiments import aggregate
 
@@ -26,9 +29,9 @@ def _ticks(lo: float, hi: float, step: float = 0.05) -> list[float]:
     return [round(start + i * step, 4) for i in range(int((hi - start) / step) + 2) if start + i * step <= hi + 1e-9]
 
 
-def _frame(title: str, subtitle: str, body: str) -> str:
-    return (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {W} {H}' width='{W}' height='{H}' {FONT} "
-            f"role='img' aria-label='{html.escape(title)}'><rect width='{W}' height='{H}' fill='#ffffff'/>"
+def _frame(title: str, subtitle: str, body: str, w: int = W, h: int = H) -> str:
+    return (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' height='{h}' {FONT} "
+            f"role='img' aria-label='{html.escape(title)}'><rect width='{w}' height='{h}' fill='#ffffff'/>"
             f"<text x='16' y='22' font-size='14' font-weight='600' fill='{INK}'>{html.escape(title)}</text>"
             f"<text x='16' y='39' font-size='11' fill='{QUIET}'>{html.escape(subtitle)}</text>{body}</svg>")
 
@@ -136,6 +139,66 @@ def arms(agg: list[dict], seeds: int, source: str = "synthetic") -> str:
     return _frame("Pooled AUROC by experiment arm", _subtitle(source, seeds), "".join(out))
 
 
+RELIABILITY_ARMS = ARMS + [("E12 DP synthetic data, pooled eps=3", "E12 synthetic ε=3"),
+                           ("E12 tree DP synthetic data, pooled eps=3", "E12 tree ε=3")]
+
+
+def reliability(rows: list[dict], seeds: int, source: str = "synthetic") -> str:
+    """Small multiples on one shared scale: per arm, each decile's mean over seeds (± SD of the observed rate)."""
+    by: dict[str, list] = {}
+    for r in rows:
+        if r.get("reliability"):
+            by.setdefault(r["experiment"], []).append(r["reliability"])
+    curves = [{"experiment": name, "bins": bins} for name, bins in by.items()]
+    panels = []
+    for prefix, label in RELIABILITY_ARMS:
+        if c := _find(curves, prefix):
+            pts = [([b[0] for b in col], [b[1] for b in col]) for col in zip(*c["bins"])]
+            panels.append((label, [(statistics.fmean(p), statistics.fmean(o),
+                                    statistics.stdev(o) if len(o) > 1 else None) for p, o in pts]))
+    title = "Predicted vs observed risk by experiment arm"
+    if not panels:
+        return _frame(title, "no reliability data in this results file", "")
+    hi = min(1.0, math.ceil(max(max(p, o + (sd or 0)) for _, c in panels for p, o, sd in c) * 10) / 10)
+    nrows = 1 if len(panels) <= 5 else 2
+    cols = math.ceil(len(panels) / nrows)
+    size, gx, gy, x0, y0 = 100, 24, 40, 52, 72
+    w, h = x0 + cols * size + (cols - 1) * gx + 16, y0 + nrows * size + (nrows - 1) * gy + 46
+    X = lambda v: v / hi * size  # noqa: E731  (inside a panel, whose group is translated into place)
+    Y = lambda v: size - v / hi * size  # noqa: E731
+    out = []
+    for k, (label, curve) in enumerate(panels):
+        out.append(f"<g transform='translate({x0 + (k % cols) * (size + gx)} {y0 + (k // cols) * (size + gy)})'>"
+                   f"<text x='0' y='-8' font-size='11' fill='{INK}'>{html.escape(label)}</text>")
+        for t in _ticks(0, hi, 0.1 if hi <= 0.4 else 0.2):
+            out.append(f"<line x1='0' x2='{size}' y1='{Y(t):.1f}' y2='{Y(t):.1f}' stroke='{GRID}'/>"
+                       f"<line x1='{X(t):.1f}' x2='{X(t):.1f}' y1='0' y2='{size}' stroke='{GRID}'/>")
+            if k % cols == 0:
+                out.append(f"<text x='-5' y='{Y(t) + 3.5:.1f}' font-size='10' text-anchor='end' "
+                           f"fill='{QUIET}'>{t:.1f}</text>")
+            if k + cols >= len(panels):  # lowest panel in its column
+                out.append(f"<text x='{X(t):.1f}' y='{size + 13}' font-size='10' text-anchor='middle' "
+                           f"fill='{QUIET}'>{t:.1f}</text>")
+        out.append(f"<line x1='{X(0):.1f}' y1='{Y(0):.1f}' x2='{X(hi):.1f}' y2='{Y(hi):.1f}' stroke='{AXIS}' "
+                   f"stroke-width='1.5' stroke-dasharray='5 4'><title>perfect calibration</title></line>")
+        path = " ".join(f"{'M' if i == 0 else 'L'}{X(p):.1f} {Y(o):.1f}" for i, (p, o, _) in enumerate(curve))
+        out.append(f"<path d='{path}' fill='none' stroke='{BLUE}' stroke-width='2'/>")
+        for i, (p, o, sd) in enumerate(curve):
+            if sd:
+                out.append(f"<line x1='{X(p):.1f}' x2='{X(p):.1f}' y1='{Y(max(o - sd, 0)):.1f}' "
+                           f"y2='{Y(min(o + sd, hi)):.1f}' stroke='{BLUE}' stroke-width='1.5'/>")
+            tip = (f"{label}, risk bin {i + 1} of {len(curve)}: predicted {p:.3f}, observed {o:.3f}"
+                   + (f" ± {sd:.3f}" if sd else ""))
+            out.append(f"<circle cx='{X(p):.1f}' cy='{Y(o):.1f}' r='4' fill='{BLUE}' stroke='#ffffff' "
+                       f"stroke-width='2'><title>{html.escape(tip)}</title></circle>")
+        out.append("</g>")
+    out.append(f"<text x='{(x0 + w - 16) / 2}' y='{h - 10}' font-size='11' text-anchor='middle' fill='{QUIET}'>"
+               "mean predicted risk in each decile of the pooled test set · dashed: perfect calibration</text>"
+               f"<text x='14' y='{(y0 + h - 46) / 2}' font-size='11' fill='{QUIET}' "
+               f"transform='rotate(-90 14 {(y0 + h - 46) / 2})' text-anchor='middle'>observed death rate</text>")
+    return _frame(title, _subtitle(source, seeds), "".join(out), w, h)
+
+
 def make_figures(out: dict, outdir: str | pathlib.Path) -> None:
     outdir = pathlib.Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -144,3 +207,4 @@ def make_figures(out: dict, outdir: str | pathlib.Path) -> None:
     source = out.get("source", "unknown")
     (outdir / "privacy_utility.svg").write_text(privacy_utility(agg, seeds, source))
     (outdir / "arms.svg").write_text(arms(agg, seeds, source))
+    (outdir / "reliability.svg").write_text(reliability(out["rows"], seeds, source))

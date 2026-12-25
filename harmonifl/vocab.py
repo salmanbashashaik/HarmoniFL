@@ -70,11 +70,20 @@ UNIT_CONVERSIONS: dict[str, dict[str, tuple[str, float, float]]] = {
     "mbp": {"mm[Hg]": ("mm[Hg]", 1, 0)},
 }
 
+# The OMB race and ethnicity categories by their CDC Race & Ethnicity codes (what US Core's ombCategory
+# carries), with the OMOP standard concept for each, as in the HL7 FHIR-to-OMOP guide.
+OMB_RACE = {"1002-5": (8657, "American Indian or Alaska Native"), "2028-9": (8515, "Asian"),
+            "2054-5": (8516, "Black or African American"),
+            "2076-8": (8557, "Native Hawaiian or Other Pacific Islander"), "2106-3": (8527, "White")}
+OMB_ETHNICITY = {"2135-2": (38003563, "Hispanic or Latino"), "2186-5": (38003564, "Not Hispanic or Latino")}
+
 # Non-measurement standard concepts. These ids are widely used OMOP standard concepts;
 # `verify_standard_ids` checks their names against your Athena download.
 STANDARD = {
     "gender_male": (8507, "MALE"),
     "gender_female": (8532, "FEMALE"),
+    "race_more_than_one": (1546847, "More than one race"),
+    **{f"omb_{code}": concept for code, concept in (OMB_RACE | OMB_ETHNICITY).items()},
     "visit_inpatient": (9201, "Inpatient Visit"),
     "visit_icu": (32037, "Intensive Care"),
     "type_ehr": (32817, "EHR"),
@@ -113,12 +122,19 @@ class Vocabulary:
 
     def load_athena(self, concept_csv: str | pathlib.Path) -> list[tuple[str, str]]:
         """Replace local ids with Athena standard ids. Returns codes that were not found."""
-        athena = pd.read_csv(concept_csv, sep="\t", dtype=str, usecols=["concept_id", "vocabulary_id",
-                                                                         "concept_code", "standard_concept"])
-        athena = athena[athena.vocabulary_id.isin(["LOINC", "UCUM"])]
-        lookup = {(r.vocabulary_id, r.concept_code): int(r.concept_id) for r in athena.itertuples()}
-        missing = [c for c in self.ids if c not in lookup]
-        self.ids = {c: lookup.get(c, cid) for c, cid in self.ids.items()}
+        local = _local_ids()
+        lookup = {}
+        for chunk in pd.read_csv(concept_csv, sep="\t", dtype=str, chunksize=100_000,
+                                 keep_default_na=False, quoting=3):
+            for row in chunk[chunk.standard_concept == "S"].itertuples():
+                key = (row.vocabulary_id, row.concept_code)
+                if key not in local or getattr(row, "invalid_reason", ""):
+                    continue
+                cid = int(row.concept_id)
+                if cid <= 0 or lookup.setdefault(key, cid) != cid:
+                    raise ValueError(f"Invalid or ambiguous Athena mapping for {key}")
+        missing = [c for c in local if c not in lookup]
+        self.ids = {**local, **lookup}
         self.source = f"athena:{pathlib.Path(concept_csv).name}"
         return missing
 

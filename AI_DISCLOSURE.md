@@ -19,3 +19,7 @@ This project was developed with substantial help from a generative AI assistant 
 - Verify every reference before citing it; some figures in the research summaries came from secondary sources.
 - Review and understand every line of code and every claim.
 - Be able to explain the design and results without AI in the individual oral defence.
+
+## Course integration and issue follow-ups · December 2026
+
+OpenAI Codex assisted with the fork's synthetic experiments, implementation, tests, issue-specific branches, integration with dev and the local recalibration analysis. It also prepared the status index, proposal materials, presentation and results narrative. The combined branch was tested on CPU using code and synthetic fixtures. No credentialed patient records were accessed. The team must review the code and citations, verify course requirements and identify actual contributions before submission. The individual assessments remain the students' own work.

@@ -7,7 +7,9 @@ truth is kept. `to_omop` ingests FHIR into the OMOP subset, following the HL7 FH
   - only Observations with status final/amended/corrected are mapped;
   - LOINC codings are preferred; local codings go through source_to_concept_map;
   - valueQuantity UCUM codes drive unit normalisation;
-  - an Encounter with `partOf` is an ICU stay (visit_detail), otherwise a hospital stay.
+  - an Encounter with `partOf` is an ICU stay (visit_detail), otherwise a hospital stay;
+  - a Patient's US Core race and ethnicity extensions give race_concept_id and ethnicity_concept_id
+    from their OMB categories, and race_source_value from the race extension's text.
 """
 from __future__ import annotations
 
@@ -19,11 +21,13 @@ import pandas as pd
 
 from .. import vocab as V
 from ..omop import person_id
-from .eicu import GENDER, IMPLICIT_VITAL_UNITS, OMOP_TYPE_EHR, VITAL_APERIODIC, VITAL_PERIODIC, _age_years, \
-    normalize_values, stay_times
+from .eicu import EICU_ETHNICITY, EICU_RACE, GENDER, IMPLICIT_VITAL_UNITS, OMOP_TYPE_EHR, VITAL_APERIODIC, \
+    VITAL_PERIODIC, _age_years, normalize_values, stay_times
 
 LOINC = "http://loinc.org"
 UCUM = "http://unitsofmeasure.org"
+US_CORE = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-"
+OMB = "urn:oid:2.16.840.1.113883.6.238"  # CDC Race & Ethnicity: the code system of US Core's OMB categories
 LOCAL_SYSTEM = "http://hospital.example.org/lab-codes"
 EICU_TO_UCUM = {"mg/dL": "mg/dL", "mmol/L": "mmol/L", "K/mcL": "10*3/uL", "g/dL": "g/dL", "%": "%",
                 "umol/L": "umol/L", "g/L": "g/L"}
@@ -59,6 +63,8 @@ def render(tables: dict[str, pd.DataFrame], stcm: pd.DataFrame, local_codes: boo
                 "gender": {"Male": "male", "Female": "female"}.get(p.gender, "unknown"),
                 "birthDate": f"{yob:04d}",
             }
+            if isinstance(p.ethnicity, str) and p.ethnicity:
+                patients[p.uniquepid]["extension"] = _race_ethnicity(p.ethnicity)
         if p.hospitaldischargestatus == "Expired":
             patients[p.uniquepid]["deceasedDateTime"] = _iso(t.hosp_discharge)
         if t.hss not in seen_hss:
@@ -130,6 +136,33 @@ def _observation(r, local_codes: bool) -> dict:
     }
 
 
+def _us_core(kind: str, omb: dict[str, tuple[int, str]], code: str | None, text: str) -> dict:
+    """A US Core race or ethnicity extension: its OMB category, if there is one, and the text US Core requires."""
+    coding = {"system": OMB, "code": code, "display": omb[code][1]} if code else None
+    parts = [{"url": "ombCategory", "valueCoding": coding}] if coding else []
+    return {"url": US_CORE + kind, "extension": parts + [{"url": "text", "valueString": text}]}
+
+
+def _race_ethnicity(source: str) -> list[dict]:
+    """eICU's one `ethnicity` string as US Core extensions. The string is the race extension's text, which
+    `to_omop` keeps as race_source_value, as the eICU path does; "Hispanic" also gets an ethnicity extension."""
+    out = [_us_core("race", V.OMB_RACE, EICU_RACE.get(source), source)]
+    if source in EICU_ETHNICITY:
+        out.append(_us_core("ethnicity", V.OMB_ETHNICITY, EICU_ETHNICITY[source], source))
+    return out
+
+
+def _omb_categories(patient: dict, kind: str, omb: dict[str, tuple[int, str]]) -> tuple[list[int], str | None]:
+    """OMOP concepts of the OMB categories in a Patient's US Core race or ethnicity extension, and its text.
+    Other codes, such as UNK and ASKU, name no category, so they map to nothing (FHIR-to-OMOP guide)."""
+    parts = [s for e in patient.get("extension", []) if e.get("url") == US_CORE + kind
+             for s in e.get("extension", [])]
+    codes = {s["valueCoding"].get("code") for s in parts
+             if s.get("url") == "ombCategory" and s["valueCoding"].get("system") == OMB}
+    text = next((s.get("valueString") for s in parts if s.get("url") == "text"), None)
+    return sorted({omb[c][0] for c in codes if c in omb}), text
+
+
 def write_ndjson(resources: dict[str, list[dict]], outdir: str | pathlib.Path) -> None:
     outdir = pathlib.Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -157,13 +190,20 @@ def to_omop(resources: dict[str, list[dict]], vocab: V.Vocabulary, stcm: pd.Data
     gender = {"male": GENDER["Male"], "female": GENDER["Female"]}
     pats = resources["Patient"]
     pid = {p["id"]: person_id(p["identifier"][0]["value"]) for p in pats}
+    race = [_omb_categories(p, "race", V.OMB_RACE) for p in pats]
+    ethnicity = [_omb_categories(p, "ethnicity", V.OMB_ETHNICITY)[0] for p in pats]
     person = pd.DataFrame({
         "person_id": [pid[p["id"]] for p in pats],
         "gender_concept_id": [gender.get(p.get("gender"), 0) for p in pats],
         "year_of_birth": [int(p["birthDate"][:4]) for p in pats],
-        "race_concept_id": 0, "ethnicity_concept_id": 0, "care_site_id": care_site_id,
+        # FHIR-to-OMOP guide: one category is its concept; several races are "More than one race" (each race
+        # would also be an observation, a table this subset doesn't have); none, or several ethnicities, are 0
+        "race_concept_id": [c[0] if len(c) == 1 else V.STANDARD["race_more_than_one"][0] if c else 0
+                            for c, _ in race],
+        "ethnicity_concept_id": [c[0] if len(c) == 1 else 0 for c in ethnicity],
+        "care_site_id": care_site_id,
         "person_source_value": [p["identifier"][0]["value"] for p in pats],
-        "gender_source_value": [p.get("gender") for p in pats], "race_source_value": None,
+        "gender_source_value": [p.get("gender") for p in pats], "race_source_value": [t for _, t in race],
     })
     dead = [p for p in pats if "deceasedDateTime" in p]
     dts = _dt([p["deceasedDateTime"] for p in dead])

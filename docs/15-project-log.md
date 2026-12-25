@@ -65,4 +65,38 @@ Prepared a short pitch covering HarmoniFL and the teammates' topics. Notes from 
 
 ## Step 10: this repository
 
-Documentation for every step, pushed to a private GitHub repository.
+Documentation for every step, pushed to GitHub with 32 issues in six milestones.
+
+## Step 11: v0.6–v0.8
+
+- **v0.6 known gaps:** secure-aggregated quality-gate reference; raw counts only as pass/fail; the risk card waits for hour 24 and anchors on ICU admission; E8 runs per seed; calibration-in-the-large in every table. E8 with 2 seeds now shows the faulty sites shift calibration (not ranking) and the gate removes the shift.
+- **v0.7 realistic federation:** each hospital as its own HTTP service with its own ledger; a coordinator that trains over the network with secure aggregation; identical to the simulator to 1e-6; a 6-process demo; container files (not yet built).
+- **v0.8 policy and query:** per-hospital policy files enforced in counts, training and every node request; refusals in the ledger; policy-aware stratified counts as the base for Topics 1 and 2.
+- 44 tests pass.
+
+## Step 12: review, scheduling and E12
+
+- Krish opened 33 pull requests (#37–#69); all were reviewed (findings to Salman only). #69 passes 108 tests with the optional Flower and OpenDP libraries installed.
+- An hourly scheduled task now reviews new pull requests and works through a queue on `dev` until January 4.
+- E12: one DP synthetic-data release per hospital vs federated DP at equal ε, with three no-privacy references that separate the data route, the trainer and the generator's structure ([docs/19](19-synthetic-vs-federated.md)).
+- Fixed a pandas crash on unmapped lab codes (the same one-line fix as #54).
+- In-process secure aggregation survives dropped hospitals: double masking with Shamir shares of each hospital's key and self-mask seed (#10; over HTTP next).
+- The same recovery over HTTP: a share round (shares encrypted to each holder under a second key pair per node) and a reveal round; a node shut down mid-round leaves the exact sum of the others (#10).
+- Mutual TLS between hospital nodes and the coordinator: `harmonifl pki init` issues a local CA's certificates; a node answers only the coordinator's certificate, and the coordinator only nodes of its own network (#9).
+- E12's second synthesizer: pairwise marginals on a fixed public tree, at the same √75 sensitivity and noise as the first. Without noise it ranks as well and is better calibrated; under DP on the small network the class-conditional one ranks better (#18).
+- E8 and E12 over 5 seeds ([results](results/e8_e12_5_seeds.md)). E8: in every seed the faulty sites shift calibration and the gate removes the shift, without improving ranking (#4). E12 on the small network: the tree synthesizer stays better calibrated and ranks slightly worse at ε = 3 and 8 (#18).
+- Intercept recalibration no longer diverges for a model whose risks are far off: a Newton step that leaves the bracket of intercepts already seen becomes a bisection. Before, seed 3 of E12 at ε = 1 scored AUROC 0.50 with both synthesizers.
+- A reliability diagram per arm (`figures/reliability.svg`): observed death rate against mean predicted risk in each decile of the pooled test set, from the same bins as the expected calibration error. Only the simulator draws it; nothing new leaves a hospital node.
+- Randomised tests for secure aggregation: every group size from 1 to 24 with random thresholds, vector lengths, value ranges and dropouts. The sum is bit for bit the unmasked fixed-point sum, and no coordinate of a masked vector is left unmasked or correlates with its input. They catch two deliberate bugs the fixed tests missed: half of each mask left at zero, and truncating instead of rounding to fixed point (#10).
+- A tutorial for new teammates ([docs/20](20-tutorial.md)): install, tests, both demos, policies, a query and the ledger, each step run as written; a test keeps its commands valid as the command line changes.
+- The data guard works as the pre-commit hook CONTRIBUTING.md installs. Before, git skipped the hook because the script wasn't executable, and with `chmod +x` it had no shebang, so the shell ran it and refused every commit. It also checks files given as arguments, which it used to ignore.
+- Found while writing the tutorial: count queries and feasibility counts seed their Laplace noise with 0, so the noise can be removed ([docs/13](13-known-gaps.md#privacy-doc)).
+- Count noise is now fresh: each hospital draws it from operating-system randomness for every query answer and feasibility count, and a node's `/count` ignores any seed in the request. DP-SGD's training noise is still seeded from the run's seed, which on the network the coordinator chooses ([docs/13](13-known-gaps.md#privacy-doc)).
+- DP-SGD on a hospital node is now fresh too: for every training request the node seeds Opacus' Poisson sampling and noise with operating-system randomness instead of the coordinator's seed. Without DP the networked model still equals the simulator's to 1e-6; under DP only ε matches. The simulator keeps seeded noise, so its numbers are unchanged.
+- Count noise is exact discrete Laplace noise: whole numbers drawn with the sampler of Canonne, Kamath and Steinke (2020) from the operating system's cryptographic generator, so the floating-point attacks on Laplace samplers (Mironov 2012) don't apply to feasibility counts, `harmonifl query` or a node's `/count`.
+- A hospital node no longer seeds DP-SGD at all: torch keeps only 32 bits of a seed, so all 2^32 could be tried. For every training request it fills all 624 words of the generator's state (19,968 bits) from the operating system.
+- Over mutual TLS the coordinator accepts each node only as the hospital its certificate names. Every node certificate is valid for the same host names, so before, any node's key could pose as any hospital. A node that reports another hospital, a certificate that changes partway through, or one hospital answering twice now stops the study before anything is released (#9).
+- Each hospital, and the coordinator, can make its own key with `harmonifl pki request` and send only a signing request; `pki init --requests` signs that key without ever holding it, after checking the request's signature, name and key type, and decides the certificate's use and host names itself, so a request can't ask for a client certificate. Before, whoever ran `pki init` held every hospital's private key (#9).
+- A node's evaluation summary gives its test-set size and death rate only if its test deaths and survivors are each 0 or at least its policy's `min_cell`. Before, the coordinator learned every hospital's exact number of test deaths (1 to 9 on the demo network). Its metrics can still give the counts back: with one death, AUROC and AUPRC together give the number of survivors ([docs/13](13-known-gaps.md#privacy-doc)).
+- A hospital node no longer draws DP-SGD's Poisson sampling or noise from torch's generator, a Mersenne Twister, which isn't cryptographic: both come from the operating system's cryptographic generator, and each noise value is the sum of four Gaussian samples, halved, as Opacus' `secure_mode` does against floating-point attacks, without the `torchcsprng` that `secure_mode` needs. The simulator keeps its seeds, so no reported number changes.
+- 100 tests pass.

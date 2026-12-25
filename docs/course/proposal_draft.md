@@ -1,204 +1,255 @@
-# HarmoniFL: a standards-first, privacy-audited hospital federation for ICU risk prediction
+# HarmoniFL: what patient privacy costs each hospital in a shared ICU risk model
 
-Dec 9, 2026 · Shaik Salman Basha
+Dec 25, 2026 (first draft Dec 9) · Shaik Salman Basha · Team members: names to be added
 
-## Status and AI-use disclosure
-
-This is a draft of Assignment 2 (group proposal) for CS792/HLTH612, Winter 2027. Team members: names to be added.
-
-This draft, the literature search behind it and the prototype code were produced with substantial help from a generative AI assistant (Claude). Under the course GenAI policy, the team will revise the text, verify every reference, and be ready to explain every claim, design choice and line of code without AI in the individual oral defence.
-
-All results under "Preliminary results" come from a synthetic dataset shaped like eICU. They demonstrate that the software works; they are not clinical evidence.
+Draft of Assignment 2 (group proposal), CS792/HLTH612, Winter 2027. Written with substantial help from an AI assistant ([disclosure](#ai-use-disclosure)). **Every result here comes from synthetic data. Nothing has been run on real eICU data yet.**
 
 ## Summary
 
-HarmoniFL lets ICU hospitals train one mortality-risk model without any patient record leaving a hospital. It also measures what each privacy and interoperability safeguard costs and protects. Every hospital maps its own data (eICU tables or HL7 FHIR R4) into the OMOP Common Data Model with LOINC and UCUM codes, then checks its own data quality and shares only pass/fail results.
+**Problem.** Hospitals could build a better ICU risk model together than alone, but patient records can't leave a hospital. Federated learning trains one model while the records stay put. Differential privacy (DP) then limits what the model can reveal about any one patient, but it can distort the risks the model predicts. A score that says 5% when the risk is 20% misleads a clinician, even if it ranks patients well.
 
-The network trains the model hospital → census region → nation (hierarchical federated learning). It protects that training with secure aggregation and patient-level differential privacy. It then attacks its own guarantees and records every release in a tamper-evident privacy ledger. The final model returns to clinicians as an HL7 CDS Hooks decision-support service.
+**Question.** Across real ICU hospitals, what does patient-level differential privacy cost in calibration and in ranking, who pays, and how much can each hospital repair on site?
 
-We use eICU-CRD, which covers 208 US hospitals tagged by census region, so the hospital → region → nation structure is real rather than invented.
+- *Calibration*: does a predicted 20% risk mean that about 20% of such patients die?
+- *Ranking* (AUROC): do patients who die get higher risks than patients who survive?
+
+**What we will do.** Train the same model with and without DP across the hospitals of eICU, a research database of US intensive-care stays. Measure the cost hospital by hospital. Test two remedies: each hospital corrects the model on its own patients, or training uses a setting that avoids the damage. Six hypotheses are written down before the real-data run.
+
+**What we already have.** A working prototype, and results on synthetic hospitals:
+
+- At our original training setting (clip norm 1), the private model badly understates risk.
+- A simple on-site correction is not dependable. On the same simulated hospitals it closed anywhere from almost none to about 90% of the gap, depending on how long the model trained.
+- Raising the clip norm from 1 to 5 prevents most of the damage, at a similar cost in ranking. At ε = 3 (a medium privacy level here), the raw log-loss cost falls from +0.068 to +0.003 for larger hospitals and from +0.034 to +0.012 for small ones.
+
+**What is missing.** The real-data run, which is the main result; PhysioNet credentials for every team member; the team's agreement on the hypotheses; a hand check of every reference; and the instructors' answer on ethics review.
 
 ## Problem and significance
 
-Hospitals hold the data a robust ICU risk model needs, but privacy law (Ontario's PHIPA, HIPAA, GDPR), institutional risk and data-sharing agreements keep raw records where they are. Federated learning (FL) trains a shared model where the data lives. Yet only 5.2% of 612 healthcare FL studies in a 2024 systematic review described real-world use (Teo et al., 2024). The barriers it names are infrastructure, governance and data harmonisation, not algorithms.
+Privacy law (Ontario's PHIPA, HIPAA, GDPR), institutional risk and data-sharing agreements keep raw records inside each hospital. Federated learning avoids moving them, yet of 612 healthcare studies in a 2024 systematic review, only 5.2% (32) had a real-life application (Teo et al., 2024). Three problems matter here:
 
-Three failure modes explain the gap:
+- **Federated learning alone is not private.** Model updates can reveal patient records (Hatamizadeh et al., 2023), and a released model can reveal who was in its training data (Carlini et al., 2022). DP training (DP-SGD; Abadi et al., 2016) limits both by clipping each patient's influence and adding noise.
+- **The cost to calibration is rarely reported.** DP-SGD miscalibrates models, and clipping is a major cause (Zhang et al., 2022). Of the federated DP studies on hospital data that we checked, one reports calibration per site (Nehzati, 2026), and none compares it with and without DP at each site.
+- **Hospitals record the same thing differently.** Lab names and units vary, and some sites miss deaths outside the ICU. These errors must be caught inside each hospital, because secure aggregation hides individual updates.
 
-- **Sites encode the same thing differently.** Local lab names, µmol/L versus mg/dL, Fahrenheit versus Celsius, and deaths recorded only in the ICU. Secure aggregation then hides a faulty site from the coordinator, so bad data silently shapes the shared model.
-- **FL alone is not private.** Model updates can reveal patient records through gradient inversion (Hatamizadeh et al., 2023), and released models can leak who was in the training set through membership inference (Carlini et al., 2022).
-- **Privacy claims are rarely checkable.** Papers often omit the privacy budget (ε, δ), the unit of privacy, or any test that the protection actually works.
+This study would tell a hospital network what a stated privacy guarantee costs each member, and what each can do about it.
 
-HarmoniFL is significant because it shows, with numbers, how standards work (OMOP, FHIR, LOINC) and privacy engineering interact. It gives Canadian health networks weighing FL a reference architecture with its costs stated rather than assumed.
+## Closest work and what we add
 
-## Specific aims
+The AI assistant checked these against the papers in December 2026, except three: for Bu et al. and Maddock et al. it has read only the abstract, and for Nehzati the author's own summary.
 
-1. **Standards-first harmonisation.** Each hospital converts its native format (eICU tables or FHIR R4 NDJSON) to OMOP CDM 5.4 with LOINC and UCUM codes. Measured by mapping coverage, unit conformance, and whether the two ingest paths produce identical OMOP data.
-2. **Privacy-protected hierarchical federation.** Train hospital → census region → nation, with secure aggregation inside each region and patient-level DP-SGD inside each hospital. Measured by AUROC, calibration and worst-hospital AUROC against local-only and centralised baselines, across a privacy budget sweep.
-3. **Accountability by design.** A data-quality gate runs before aggregation. Attack-based audits (LiRA membership inference, a one-run canary audit and a gradient-inversion probe) run as acceptance tests. A hash-chained ledger generates the privacy statement. Measured by faults caught, audit results and ledger integrity.
-4. **Decision support in the clinical workflow.** Serve the final model as an HL7 CDS Hooks service on the `patient-view` hook. It reads FHIR Observations and returns a risk card with its inputs and caveats. Measured by valid cards on test patients and response time.
+| Work | Setting | Privacy | Calibration |
+| --- | --- | --- | --- |
+| Pfohl et al. 2019 | 31 eICU hospitals | DP; the unit is one record | Not reported |
+| Kerkouche et al. 2021 | 314 Premier hospitals | DP; the unit is one record; ε = 1, 2, 4 | Not reported |
+| Vatani and Ebrahimi Atani 2025 (preprint) | eICU hospitals in five regional groups | Secure aggregation and noise; no ε or δ reported | Not reported |
+| Tertulino et al. 2026 (preprint) | 49 eICU hospitals | None | Before and after one shared recalibration |
+| Zhang et al. 2022 | Not federated, not clinical | DP | Shows the damage, and that recalibration helps |
+| Bu et al. 2023 | Not federated, not clinical | DP | A larger clip norm gives much better calibration at the same privacy |
+| Nehzati 2026 | 47 US institutions, readmission | DP; the unit is one patient; ε ≤ 1 | Slope per site; no per-site comparison with and without DP in the author's summary [verify] |
+| Maddock et al. 2025 (preprint) | Federated, not on hospital data | User-level DP | Federated calibration methods |
 
-## Innovation
+Each of these pieces has been done before, and we do not claim to be first. That clipping harms calibration, and that a larger clip norm or recalibration helps, is already known. We found no eICU study that compares each hospital's calibration with and without patient-level DP, but our search was not exhaustive. We add:
 
-Each building block exists on its own. FL with differential privacy on eICU was studied across 31 hospitals by Pfohl et al. (2019), and FL has run on OMOP research networks. Hierarchical FL with privacy has been simulated on generic data. To our knowledge, no prior work combines them as follows:
+- the cost per hospital, in calibration and ranking separately, with ε, δ and the unit of privacy stated;
+- a comparison of repairing the damage on site with preventing it in training;
+- hypotheses fixed before the real-data run.
 
-- **Quality gate before secure aggregation.** Secure aggregation stops the coordinator from inspecting any one site's update. So fault detection moves into the hospital, before anything is aggregated.
-- **Per-tier secure aggregation on a real hierarchy.** eICU's census regions include a thin Northeast region, which tests the collusion risk of a region with few hospitals.
-- **Patient-level privacy by design.** One ICU stay per patient makes per-example DP equal to per-patient DP. A second experiment shows how much weaker record-level DP is when patients have several stays.
-- **Audits as acceptance tests.** No privacy claim enters the ledger without an attack result next to it.
-- **Harmonisation errors versus DP noise.** We measure both as competing sources of utility loss. To our knowledge, no published study reports this comparison.
+## Aims
 
-## Approach 1: data, terminologies and standards
+1. **Measure the cost of patient-level privacy and test both remedies (experiment E13).**
+2. **Put every hospital's data in one standard form,** and check its quality before the hospital may join.
+3. **Train across hospitals with privacy that can be checked:** secure aggregation, DP, attacks on our own model, and a tamper-evident log.
+4. **Show the score in the clinician's workflow** as a risk card (HL7 CDS Hooks).
 
-**Data.** The main dataset is eICU-CRD v2.0 (Pollard et al., 2018): about 200,000 ICU stays from 208 US hospitals in 2014–2015. Its hospital table records region, teaching status and bed size. Development and the public repository use only open data: the eICU demo, MIMIC-IV demo (raw, FHIR and OMOP versions) and a synthetic generator with eICU's schema. Every team member holds individual PhysioNet credentials.
+## Core study (E13)
 
-**Cohort.** Adults (18 or older), first ICU stay of at least 24 hours, known discharge status. The label is death in hospital. Features are 11 labs and 7 vital signs from the first 24 hours, plus age and sex. Discharge-coded diagnoses are excluded because they leak the outcome.
+**Models compared.** Each hospital alone; federated without DP; federated with DP at ε = 8, 3 and 1 (smaller means more private); and clipping without noise. The last is a control, not a private model. All clipped models are trained at clip norms 1 and 5. The clip norm caps how much one patient can move the model.
 
-| Standard | Role in HarmoniFL |
+**Repairs compared.** Each model is scored raw; with one shared intercept; with each hospital's own intercept (one number that shifts all its risks up or down); and with its own intercept and slope. A hospital's own corrections are fitted on its validation patients and never leave it. They can repair calibration but can't change that hospital's AUROC, because they keep its patients in the same order.
+
+**Measures.** The main one is log loss per hospital, which penalises wrong probabilities; "cost" means the difference from the federated model without DP. We also report AUROC within each hospital, calibration in the large (0 is ideal; above 0 means predicted risks are too low) and calibration slope.
+
+**Fair comparison.** Five seeds. Training stops at a fixed round. Learning rates and clip norms are chosen on synthetic data only, which costs no privacy. "Small" hospitals are the quarter with the fewest training patients, fixed before looking at results. Intervals resample hospitals after averaging seeds.
+
+### Hypotheses
+
+These come from synthetic results, so only real data can test them. The team agrees on them before the run and does not edit them afterwards. Hypotheses 1 to 5 are tested at clip norm 1. Hypothesis 6 was added on December 25, 2026, before any real-data run ([full protocol](../21-calibration-study.md)).
+
+1. **Direction:** the raw model at ε = 3 predicts risks that are too low (pooled calibration-in-the-large above 0).
+2. **Cause:** clipping only accounts for at least 80% of the raw log-loss cost at ε = 3.
+3. **Repair:** each hospital's own intercept removes at least 80% of that cost.
+4. **Not repairable:** the AUROC cost is larger at ε = 1 than at ε = 8.
+5. **Worth joining:** at ε = 3, the smallest quarter still has lower log loss than with their own local models (interval below 0).
+6. **Prevention:** at ε = 3, the raw log-loss cost at clip norm 5 is less than half of that at clip norm 1.
+
+Our newer synthetic results suggest that hypotheses 3 and 5 may well fail at clip norm 1, and that 3 depends on training length, which is fixed before the run. Both stay as written.
+
+## Preliminary results (synthetic data only)
+
+These show that the software works. They are not clinical evidence.
+
+**One network: 40 hospitals of 500 to 3,000 stays, 5 seeds, clip norm 1** ([full tables](../results/calibration_study_synthetic.md)).
+
+| Model | AUROC | Log loss, raw | Log loss, own intercept | Calibration in the large, raw |
+| --- | --- | --- | --- | --- |
+| Each hospital alone | 0.761 | 0.286 | 0.283 | −0.19 |
+| Federated, no DP | 0.814 | 0.266 | 0.259 | −0.06 |
+| Clipping only (not private) | 0.813 | 0.330 | 0.266 | +1.48 |
+| ε = 8 | 0.811 | 0.329 | 0.265 | +1.48 |
+| ε = 3 | 0.809 | 0.330 | 0.266 | +1.49 |
+| ε = 1 | 0.799 | 0.335 | 0.267 | +1.55 |
+
+At ε = 3 the odds of death are about 4.4 times what the raw model predicts. Clipping causes this calibration damage, not noise: the control shows the same. Noise accounts for much of the loss in ranking.
+
+**Ten more networks: 40 hospitals each, ε = 3, 2 seeds** ([full tables](../results/calibration_size_and_clipping.md)). One network is one draw, so we repeated the study on five networks of larger hospitals (500 to 3,000 stays) and five of small ones (150 to 900). Values are means over five networks.
+
+| | Larger, clip norm 1 | Larger, clip norm 5 | Small, clip norm 1 | Small, clip norm 5 |
+| --- | --- | --- | --- | --- |
+| Raw log-loss cost | +0.068 | +0.003 | +0.034 | +0.012 |
+| Cost with own intercept | +0.009 | +0.004 | +0.027 | +0.013 |
+| AUROC cost | −0.008 | −0.010 | −0.027 | −0.024 |
+| Networks where joining clearly helps the smallest quarter | 1 of 5 | 4 of 5 | 2 of 5 | 4 of 5 |
+
+- **On-site repair depends on training length.** It closed 83% to 89% of the gap for larger hospitals and −9% to 36% for small ones. But on the same hospitals, changing only the learning rate or number of rounds moved it from 16% to 91% (larger) and from −9% to 95% (small). So size was not the cause.
+- **Prevention works better than repair here.** At clip norm 5 little of the gap is left. This agrees with earlier work outside health care (Bu et al., 2023). Small hospitals still pay more, and their risks come out somewhat too high (calibration in the large −0.31).
+
+**Limits.** All networks come from one simulator, whose design favours the own-intercept repair. The ten networks cover one ε and two clip norms, and the training-length check uses one network of each kind.
+
+**The rest of the system.** The prototype runs end to end and passed 122 automated tests on December 23, 2026. In a [5-seed test](../results/e8_e12_5_seeds.md), the quality check excluded all four hospitals with planted faults and no clean one; those faults had shifted calibration, not lowered AUROC. The hospital services have run only as separate processes on one machine, not across real hospitals.
+
+## Data and standards
+
+**Data.** eICU-CRD v2.0 (Pollard et al., 2018) has about 200,000 ICU stays from 208 US hospitals in 2014–2015, with each hospital's census region. The run includes only hospitals with at least 500 stays, so it can't speak for smaller ones. Development and the public repository use open demo data (eICU, MIMIC-IV) and synthetic data only.
+
+**Patients.** Adults, first ICU stay of at least 24 hours, known discharge status. The model predicts death in hospital from 11 labs and 7 vital signs in the first 24 hours, plus age and sex. Discharge diagnoses are excluded because they give away the outcome.
+
+**Standards.** Every hospital's data goes into OMOP CDM 5.4, from eICU tables or HL7 FHIR R4 (with US Core), using LOINC codes and UCUM units and OHDSI vocabularies (local concept IDs until these are loaded). The risk card uses HL7 CDS Hooks. Mapping admission diagnoses from ICD to SNOMED CT is a stretch goal. Canadian hospitals code diagnoses in ICD-10-CA and CCI, so a Canadian version would need its own maps.
+
+## Privacy, security and data access
+
+*Diagram: Patient rows stay inside each hospital; only masked updates move up (hospital, region and national tiers)*
+
+**What is protected.** The unit is one patient: one stay each, δ = 10⁻⁵. DP is applied to training inside the hospital, before any model update leaves.
+
+| Who might look | Protection |
 | --- | --- |
-| OMOP CDM 5.4 | Common analytic model inside every hospital node (one DuckDB database each) |
-| HL7 FHIR R4 | Exchange format for some hospitals; input to the CDS Hooks service |
-| LOINC | Codes for the 18 measurements, e.g. 2160-0 serum creatinine, 8867-4 heart rate |
-| UCUM | Units and conversions, e.g. µmol/L to mg/dL for creatinine |
-| OHDSI vocabularies (Athena) | Map LOINC/UCUM codes to standard concept IDs; local IDs are used until loaded |
-| SNOMED CT and ICD | Stretch: map eICU ICD-9 admission diagnoses to SNOMED CT standard concepts through OMOP mappings |
-| HL7 CDS Hooks | Delivers the risk score into the clinician's EHR view |
-| IHE PIXm/PDQm (discussion) | Patient-identity matching that cross-site privacy accounting would need in a real deployment |
+| Regional or national aggregator | Secure aggregation: it sees only sums, and a hospital refuses groups below its minimum size |
+| Someone with the released model | Patient-level DP, tested with membership-inference and one-run audits |
+| Impostor or eavesdropper | Mutual TLS: both sides prove who they are |
+| Aggregator colluding with all but one hospital in a region | DP only; measured in E9 |
 
-The FHIR-to-OMOP mapping follows the HL7 FHIR-to-OMOP ("Vulcan") guidance. Only final, amended or corrected Observations are mapped. LOINC codes are preferred, and local codes go through a source-to-concept map. Canadian hospitals code diagnoses in ICD-10-CA and CCI (CIHI), so porting to Canada needs Canada-specific maps. We list that as a limitation.
+Regions with fewer than three hospitals are merged before secure aggregation. Each hospital enforces its own policy file on every request and logs refusals. It withholds its test-set size and death rate if its test deaths or survivors are above 0 but below its minimum cell size.
 
-## Approach 2: privacy, security and governance
+**What is not protected.** ε covers training only. Normalisation statistics and the shared intercept use secure aggregation but not DP, and validation patients are not covered by DP. Malicious aggregators, hospitals that poison the model, side-channel attacks, trusted hardware and certificate revocation are out of scope ([known gaps](../13-known-gaps.md)).
 
-The privacy guarantee lives inside each hospital: patient-level DP-SGD (Opacus, RDP accountant, δ = 10⁻⁵). Secure aggregation adds protection against curious aggregators, and the audits test both.
+**Data-access rules.**
 
-| Adversary | What they can see | Protection |
+- Every team member needs their own PhysioNet credentials. Real-eICU experiments start only after every member is credentialed.
+- Credentialed runs happen only on a credentialed member's own machine ([runbook](../12-real-eicu-runbook.md)), with data outside synced folders.
+- No credentialed data, or anything derived from it, goes to an online service or AI assistant.
+- Only aggregate summaries leave that machine. Small cells are suppressed, and every hospital average in E13 rests on at least 4 hospitals. Per-hospital values are never shared.
+- A pre-commit hook blocks data files from the repository.
+
+**Governance and ethics.** Following PHIPA, the custodian keeps personal health information and only protected aggregates leave. In line with EDPB Opinion 28/2024, we treat updates and weights as personal information unless DP and attack evidence support anonymity. We use only de-identified data under the PhysioNet agreement, make no re-identification attempts, and publish code and synthetic data only. We will ask the instructors whether research-ethics review is needed.
+
+## Evaluation plan
+
+E13 is the main result; the rest support it. Criteria are set before the real-data runs.
+
+| Experiment | Question | Success criterion |
 | --- | --- | --- |
-| Curious regional aggregator | Masked updates from its hospitals | Pairwise-masking secure aggregation (X25519 key agreement, ChaCha20 masks); refuses regions with fewer than k hospitals |
-| Curious national coordinator | Regional sums, quality-gate pass/fail flags, DP counts | Never receives a single hospital's update |
-| External model user | The released model | Patient-level DP; audited with LiRA membership inference |
-| Regional aggregator colluding with all but one hospital in a thin region | That hospital's update, unmasked | Only local DP remains; quantified in experiment E9 |
+| **E13** | What does DP cost each hospital, and can it be repaired or prevented? | The six hypotheses, each judged as written |
+| E1–E4 | Local-only, centralised, flat and regional training | E4 (regional) within 0.02 AUROC of E3 (flat), with fewer national rounds |
+| E5 | Does secure aggregation change the model? | Same weights as E4 to 10⁻⁶ |
+| E7 | Privacy against accuracy at ε = 1, 3, 8 | At ε = 3, pooled AUROC drop ≤ 0.05; worst hospital reported |
+| E8 | Does the quality check catch faulty hospitals? | All 4 fault types caught, no false alarms |
+| E6, E9–E12 | Record-level DP; thin regions; hospital intercepts; DP synthetic data | Comparisons reported |
+| CDS | Does the score reach the workflow? | Valid card for every test request; p95 under 500 ms on a laptop |
 
-Out of scope: hospitals that deliberately poison the model, side-channel attacks, trusted hardware, and network transport security.
-
-**Governance.** We follow the PHIPA principle that the custodian keeps personal health information and only protected aggregates leave. In line with EDPB Opinion 28/2024, we treat model updates and weights as personal information unless DP and attack evidence support anonymity. Under the PhysioNet credentialed data use agreement, access is individual and no credentialed data goes to online services, AI assistants included. Only aggregate, small-cell-suppressed summaries leave a team member's machine. We will ask the instructors whether research-ethics review is needed for de-identified credentialed data.
-
-## Approach 3: architecture and preliminary results
-
-*Diagram: Patient rows stay inside each hospital; only masked updates move up (HarmoniFL architecture · hospital, region and national tiers)*
-
-Each hospital runs the whole pipeline inside its own boundary; the privacy guarantee (accented) is applied before anything leaves. Regions with fewer than three hospitals are merged before secure aggregation.
-
-**Preliminary results.** The prototype runs end to end and passes 29 automated tests. The numbers below come from a synthetic 15-hospital network, averaged over 3 seeds. Each arm's learning rate was tuned on federated validation loss, and each model's intercept was then recalibrated on validation data. They show the software working, not clinical performance.
-
-| Arm (mean ± SD, 3 seeds) | Pooled AUROC | Worst-hospital AUROC | ε (max) |
-| --- | --- | --- | --- |
-| E1 local-only | 0.646 ± 0.005 | 0.487 ± 0.015 |  |
-| E2 centralised | 0.735 ± 0.012 | 0.611 ± 0.013 |  |
-| E3 flat FedAvg | 0.742 ± 0.004 | 0.621 ± 0.002 |  |
-| E5 hierarchical + secure aggregation | 0.729 ± 0.004 | 0.601 ± 0.011 |  |
-| E10 E5 + site intercepts | 0.748 ± 0.003 | 0.601 ± 0.011 |  |
-| E7 patient-level DP | 0.714 ± 0.018 | 0.602 ± 0.039 | 8 |
-| E7 patient-level DP | 0.698 ± 0.004 | 0.555 ± 0.062 | 3 |
-| E11 E7 + site intercepts | 0.718 ± 0.005 | 0.555 ± 0.062 | 3 |
-| E7 patient-level DP | 0.643 ± 0.058 | 0.506 ± 0.083 | 1 |
-
-Federated training beats local-only training by about 0.10 AUROC, and centralised and flat federated training are within seed noise of each other. Two regional rounds per national round cost 0.013 AUROC while halving national traffic. Secure aggregation matched plain aggregation to about 10⁻⁸, and the quality gate excluded all four faulty hospitals and no clean one.
-
-On privacy, DP models choose their learning rate on a public synthetic proxy network and then train once on the hospitals, so ε = 3 covers the only private run. Tuning on private validation data instead scored 0.710 but would have spent up to ε = 9, so honest accounting costs about 0.01 AUROC. Membership-inference AUC fell from 0.577 without DP to 0.492 at ε = 3, and DP noise stopped the exact single-patient reconstruction.
-
-Giving each hospital its own intercept, fitted and kept on site, raised pooled AUROC by about 0.02 without sharing anything new. Calibration slopes stay near 0.75. The synthetic network has only about 3 deaths per feature, so these small models overfit; real eICU will have roughly 20 times more events per feature.
-
-## Evaluation plan and success criteria
-
-Each experiment answers one question. The success criteria are written down before the real-data runs, so results cannot quietly move the goalposts.
-
-| ID | Setting | Question | Success criterion |
-| --- | --- | --- | --- |
-| E1 / E2 | Local-only / centralised | Lower and upper bounds | Reference points only |
-| E3 / E4 | Flat FedAvg / hierarchical | What the hierarchy costs | E4 within 0.02 AUROC of E3, using fewer national rounds |
-| E5 | E4 + per-region secure aggregation | Does secure aggregation cost accuracy? | Same weights as E4 to 10⁻⁶ |
-| E6 | DP on all stays (record level) | How much weaker is record-level DP for multi-stay patients? | Reported with a patient-level attacker |
-| E7 | Patient-level DP, ε = 1, 3, 8 | Privacy–utility curve; who pays | At ε = 3, pooled AUROC drop ≤ 0.05; worst-hospital AUROC reported |
-| E8 | Four faulty sites ± quality gate | Harmonisation errors versus DP noise | Gate catches all 4 fault types with no false alarms on clean sites |
-| E9 | Thin regions merged versus kept | Collusion margin versus utility | Trade-off reported |
-| CDS | CDS Hooks service on test patients | Does the model reach the workflow? | Valid card for every test request; p95 response under 500 ms on a laptop |
-
-**Metrics.** AUROC and AUPRC per hospital, region and pooled; Brier score and calibration slope; worst-hospital AUROC; ε, δ, accountant and unit of privacy; LiRA AUC and true-positive rate at 0.1% false positives; the one-run ε lower bound; bytes sent per tier.
-
-**Protocol.** Patient-level train/validation/test splits inside each hospital. Five seeds per arm. Model chosen at the best federated-validation round, by the same rule for every arm, then its intercept recalibrated on validation data through secure aggregation. Non-private arms tune learning rates on validation data. DP arms tune on a public synthetic proxy network, so their ε covers a single private training run; every run is logged in the ledger. Privacy audits must pass: the one-run lower bound may never exceed the claimed ε, and the noise-off run must exceed 0.5.
+Patients are split 60/20/20 into training, validation and test sets inside each hospital, the same in every experiment, with five seeds each. The privacy audits must pass: the measured lower bound on ε may never exceed the claimed ε, and must exceed 0.5 with noise off, to show that the audit can detect a leak.
 
 ## Timeline
 
-*Diagram: Experiments on real eICU start only after every member is credentialed (Project roadmap · course weeks 6–13)*
-
-Weeks 1–5 go to individual work: four quizzes and the Assignment 1 literature review. Graded project milestones are the proposal (15%, week 8), the demo (20%, week 12), and the documentation (10%) and individual oral defence (20%) in week 13.
+| Week | Work |
+| --- | --- |
+| 1–5 | Individual quizzes and literature review; PhysioNet applications in week 1 |
+| 6–7 | Move this draft into the LEARN template; check every reference; agree on the hypotheses |
+| 8 | **Proposal due (15%)**; one-seed trial of the real-data run |
+| 9 | Full five-seed run |
+| 10–11 | Consultation with instructors; documentation draft; demo rehearsal |
+| 12 | **Demo (20%)** |
+| 13 | **Documentation (10%) and individual oral defence (20%)** |
 
 ## Team roles, resources and budget
 
-Each member owns one layer and must also be able to explain the other two in the oral defence.
+| Role | Owns |
+| --- | --- |
+| A: Standards and data | Hospital data conversion, code mapping, quality check, patient selection |
+| B: Privacy and learning | Federated training, secure aggregation, DP, log, risk card |
+| C: Evaluation and audit | Privacy audits, metrics, statistics, demo, documentation |
 
-| Role | Owns | Code modules |
-| --- | --- | --- |
-| A: Standards and data | eICU and FHIR adapters, LOINC/UCUM mapping, Athena vocabularies, quality gate, cohort | `adapters/`, `vocab.py`, `dq.py`, `cohort.py` |
-| B: Privacy and learning | Hierarchical FL, secure aggregation, DP-SGD, ledger, CDS Hooks service | `fl.py`, `secagg.py`, `dp.py`, `ledger.py` |
-| C: Evaluation and audit | Audits, metrics, seeds and statistics, demo script, documentation | `audit/`, `metrics.py`, `experiments.py` |
+Each member must be able to explain all three roles. A two-person team splits role C. The core study, the hospital services and coordinator, the policy and query layers, and DP synthetic data still need an owner.
 
-A two-person team splits role C between A and B.
+**Resources.** Laptops, PhysioNet credentials and open-source software. **Budget.** No cost: no cloud compute, paid data or licensed software.
 
-**Resources.** Laptops are enough: the full synthetic demo runs in about 3 minutes on two CPU cores. Each member needs PhysioNet credentials. The software stack is open source: Python, DuckDB, PyTorch, Opacus and the `cryptography` library. Code lives in a GitHub repository with a pre-commit hook that blocks data files.
+**Feasibility.** The real-data script was rehearsed on synthetic files in eICU's layout. It was estimated to take at most 5 to 6 hours on 2 cores, but that was before clip norm 5 was added, so the run will take longer and the estimate must be redone. A real deployment would also need network links, legal agreements and staff, which we do not measure.
 
-**Budget.** No cost. There is no cloud compute, paid data or licensed software.
-
-## Risks and mitigations
+## Risks
 
 | Risk | Likelihood | Mitigation |
 | --- | --- | --- |
-| A member's PhysioNet credentialing is late | Medium | Apply in week 1. Members without access work on the open demo, synthetic data and audit code |
-| DP makes the model useless at small hospitals | Medium–high | Simple models, an ε sweep up to 8, minimum hospital size. A collapse at small sites is reported as a finding |
-| Quality-gate thresholds exclude too many real hospitals | Medium | Thresholds follow DataQualityDashboard defaults; calibrate on the open demo and report every exclusion |
-| eICU has no calendar dates; stay order is assumed | Medium | Use first stay per patient. Document the assumption and test sensitivity |
-| Real-data run fails on schema details | Medium | Validate on the open eICU demo first; the pipeline reads the PhysioNet file layout directly |
-| Credentialed data leaks to an online AI tool | Low, but severe | Written team rule; AI sees code and synthetic data only; data stays outside synced folders; pre-commit guard |
-| A member cannot explain AI-assisted code in the oral defence | Medium | Weekly code walkthroughs. Each member rebuilds one module from scratch and answers the defence question bank |
-| Scope creep: trusted hardware, blockchain, dashboards | High | Explicit non-goals list; the dashboard is a static report generated from the ledger |
+| Late PhysioNet credentials | Medium | Apply in week 1; meanwhile work on open and synthetic data |
+| DP makes the model useless at small hospitals | Medium–high | Small hospitals are analysed separately; a collapse is reported as a finding |
+| Results depend on the clip norm | High | Run both norms, chosen in advance on synthetic data; the clip norm is not tuned on real data |
+| Quality check excludes too many real hospitals | Medium | Calibrate on the open demo; report every exclusion |
+| eICU has no calendar dates, so stay order is assumed | Medium | Use the first stay; state the assumption and test sensitivity |
+| Real-data run fails or runs out of resources | Medium | Try the open demo first; the script checks its inputs and resumes after a failure |
+| A shared summary reveals a hospital, or credentialed data reaches an online AI tool | Low, but severe | Data-access rules above, as a written team rule; AI sees code and synthetic data only |
+| A member can't explain AI-assisted code | Medium | Weekly walkthroughs; each member rebuilds one module; [tutorial](../20-tutorial.md) |
 
-## Feasibility, socioeconomic impact and ethics
+## Impact and possible harms
 
-**Feasibility.** The prototype is feasible: it runs on a laptop in minutes. A real deployment is a different matter. It needs network links between hospitals, legal agreements, staff to maintain terminology mappings, and agreement on who runs the aggregators. Our results do not capture those costs, and the discussion will say so.
+Small hospitals have the least data of their own, and in our synthetic results they still paid more after the clip norm was raised. We therefore report results by hospital size, not only as an average.
 
-**Who benefits.** Small hospitals gain the most. In the synthetic preliminary run, local-only training reached AUROC 0.646, while federated training reached 0.742 (means over 3 seeds). But DP costs fall hardest on those same small sites: at ε = 1, the worst hospital's AUROC fell to 0.51 ± 0.08. Equity and privacy pull in opposite directions, so the trade-off must be made explicit rather than averaged away.
+- Privacy numbers read without their unit and threat model, or a private model that understates risk, can falsely reassure.
+- A model trained on US data from 2014–2015 may not suit Canadian ICUs today.
+- A risk score can invite over-reliance, so the card shows its inputs, its validation scope and that it is a research prototype.
 
-**Risks of harm.**
+## AI-use disclosure
 
-- Privacy numbers can give false reassurance if read without their unit and threat model.
-- A model trained on US data from 2014–2015 may not transfer to Canadian ICUs today.
-- A risk score in the EHR can invite automation bias. The CDS card therefore shows its inputs, its validation scope and that it is a research prototype.
-
-**Ethics.** We use only de-identified data under the PhysioNet agreement, make no re-identification attempts, and publish code and synthetic data only.
+This draft, the literature search behind it and the prototype code were produced with substantial help from a generative AI assistant (Claude). Under the course GenAI policy, the team will revise the text, verify every reference, and be ready to explain every claim, design choice and line of code without AI in the individual oral defence.
 
 ## References
 
-Check every entry against the original before submission; items marked \[verify\] came from AI-assisted search and were not checked by hand.
+The AI assistant checked entries without \[verify\] against the source on December 23, 2026. Entries marked \[verify\] still need that check, and the team checks every entry by hand before submission. Numbers 1–23 match the term kit's reading list, so some entries are background and not cited above.
 
-1. Abadi M, Chu A, Goodfellow I, et al. Deep learning with differential privacy. ACM CCS 2016.
-2. Bonawitz K, Ivanov V, Kreuter B, et al. Practical secure aggregation for privacy-preserving machine learning. ACM CCS 2017.
-3. Carlini N, Chien S, Nasr M, Song S, Terzis A, Tramèr F. Membership inference attacks from first principles. IEEE S&P 2022.
-4. Dayan I, Roth HR, Zhong A, et al. Federated learning for predicting clinical outcomes in patients with COVID-19. Nature Medicine 2021;27:1735–1743.
-5. European Data Protection Board. Opinion 28/2024 on certain data protection aspects related to the processing of personal data in the context of AI models. December 2024.
-6. Hatamizadeh A, Yin H, Molchanov P, et al. Do gradient inversion attacks make federated learning unsafe? IEEE Transactions on Medical Imaging 2023.
-7. HL7 International. CDS Hooks specification. [cds-hooks.hl7.org](https://cds-hooks.hl7.org/)
-8. HL7 International. FHIR R4. [hl7.org/fhir/R4](https://hl7.org/fhir/R4/)
+1. Abadi M, Chu A, Goodfellow I, et al. Deep learning with differential privacy. ACM CCS 2016. \[verify\]
+2. Bonawitz K, Ivanov V, Kreuter B, et al. Practical secure aggregation for privacy-preserving machine learning. ACM CCS 2017. \[verify\]
+3. Carlini N, Chien S, Nasr M, Song S, Terzis A, Tramèr F. Membership inference attacks from first principles. IEEE S&P 2022. \[verify\]
+4. Dayan I, Roth HR, Zhong A, et al. Federated learning for predicting clinical outcomes in patients with COVID-19. Nature Medicine 2021;27:1735–1743. \[verify\]
+5. European Data Protection Board. Opinion 28/2024 on certain data protection aspects related to the processing of personal data in the context of AI models. December 2024. \[verify\]
+6. Hatamizadeh A, Yin H, Molchanov P, et al. Do gradient inversion attacks make federated learning unsafe? IEEE Transactions on Medical Imaging 2023. \[verify\]
+7. HL7 International. CDS Hooks specification. [cds-hooks.hl7.org](https://cds-hooks.hl7.org/) \[verify\]
+8. HL7 International. FHIR R4. [hl7.org/fhir/R4](https://hl7.org/fhir/R4/) \[verify\]
 9. HL7 International. FHIR to OMOP Implementation Guide (Vulcan), v1.0.0, 2026. \[verify\] [hl7.org/fhir/uv/omop](https://hl7.org/fhir/uv/omop/)
-10. Hripcsak G, Duke JD, Shah NH, et al. Observational Health Data Sciences and Informatics (OHDSI): opportunities for observational researchers. Studies in Health Technology and Informatics 2015;216:574–578.
-11. Kaissis G, Ziller A, Passerat-Palmbach J, et al. End-to-end privacy preserving deep learning on multi-institutional medical imaging. Nature Machine Intelligence 2021;3:473–484.
-12. Liu L, Zhang J, Song SH, Letaief KB. Client-edge-cloud hierarchical federated learning. IEEE ICC 2020.
-13. McMahan B, Moore E, Ramage D, Hampson S, Agüera y Arcas B. Communication-efficient learning of deep networks from decentralized data. AISTATS 2017.
-14. NIST. SP 800-226: Guidelines for evaluating differential privacy guarantees. March 2025.
-15. Ontario. Personal Health Information Protection Act, 2004 (PHIPA).
-16. Pati S, Baid U, Edwards B, et al. Federated learning enables big data for rare cancer boundary detection. Nature Communications 2022;13:7346.
-17. Pfohl SR, Dai AM, Heller K. Federated and differentially private learning for electronic health records. arXiv:1911.05861, 2019.
-18. Pollard TJ, Johnson AEW, Raffa JD, et al. The eICU Collaborative Research Database, a freely available multi-center database for critical care research. Scientific Data 2018;5:180178.
-19. Rieke N, Hancox J, Li W, et al. The future of digital health with federated learning. npj Digital Medicine 2020;3:119.
-20. Sheller MJ, Edwards B, Reina GA, et al. Federated learning in medicine: facilitating multi-institutional collaborations without sharing patient data. Scientific Reports 2020;10:12598.
-21. Steinke T, Nasr M, Jagielski M. Privacy auditing with one (1) training run. NeurIPS 2023.
-22. Teo ZL, Jin L, Liu N, et al. Federated machine learning in healthcare: a systematic review on clinical applications and technical architecture. Cell Reports Medicine 2024;5(2):101419.
-23. Yousefpour A, Shilov I, Sablayrolles A, et al. Opacus: user-friendly differential privacy library in PyTorch. arXiv:2109.12298, 2021.
+10. Hripcsak G, Duke JD, Shah NH, et al. Observational Health Data Sciences and Informatics (OHDSI): opportunities for observational researchers. Studies in Health Technology and Informatics 2015;216:574–578. \[verify\]
+11. Kaissis G, Ziller A, Passerat-Palmbach J, et al. End-to-end privacy preserving deep learning on multi-institutional medical imaging. Nature Machine Intelligence 2021;3:473–484. \[verify\]
+12. Liu L, Zhang J, Song SH, Letaief KB. Client-edge-cloud hierarchical federated learning. IEEE ICC 2020. \[verify\]
+13. McMahan B, Moore E, Ramage D, Hampson S, Agüera y Arcas B. Communication-efficient learning of deep networks from decentralized data. AISTATS 2017. \[verify\]
+14. NIST. SP 800-226: Guidelines for evaluating differential privacy guarantees. March 2025. \[verify\]
+15. Ontario. Personal Health Information Protection Act, 2004 (PHIPA). \[verify\]
+16. Pati S, Baid U, Edwards B, et al. Federated learning enables big data for rare cancer boundary detection. Nature Communications 2022;13:7346. \[verify\]
+17. Pfohl SR, Dai AM, Heller K. Federated and differentially private learning for electronic health records. Machine Learning for Health (ML4H) at NeurIPS 2019, extended abstract. [arXiv:1911.05861](https://arxiv.org/abs/1911.05861)
+18. Pollard TJ, Johnson AEW, Raffa JD, et al. The eICU Collaborative Research Database, a freely available multi-center database for critical care research. Scientific Data 2018;5:180178. \[verify\]
+19. Rieke N, Hancox J, Li W, et al. The future of digital health with federated learning. npj Digital Medicine 2020;3:119. \[verify\]
+20. Sheller MJ, Edwards B, Reina GA, et al. Federated learning in medicine: facilitating multi-institutional collaborations without sharing patient data. Scientific Reports 2020;10:12598. \[verify\]
+21. Steinke T, Nasr M, Jagielski M. Privacy auditing with one (1) training run. NeurIPS 2023. \[verify\]
+22. Teo ZL, Jin L, Li S, et al. Federated machine learning in healthcare: a systematic review on clinical applications and technical architecture. Cell Reports Medicine 2024;5(2):101419. [doi:10.1016/j.xcrm.2024.101419](https://doi.org/10.1016/j.xcrm.2024.101419)
+23. Yousefpour A, Shilov I, Sablayrolles A, et al. Opacus: user-friendly differential privacy library in PyTorch. arXiv:2109.12298, 2021. \[verify\]
+24. Kerkouche R, Ács G, Castelluccia C, Genevès P. Privacy-preserving and bandwidth-efficient federated learning: an application to in-hospital mortality prediction. ACM Conference on Health, Inference, and Learning (CHIL) 2021. [doi:10.1145/3450439.3451859](https://doi.org/10.1145/3450439.3451859) (checked against the open-access HAL copy, hal-03160473)
+25. Tertulino R, Alencar L, Almeida R. Protocol choices matter more than the aggregation algorithm: federated learning for in-hospital mortality prediction in care-unit and multi-hospital federations. Preprint, 2026. [arXiv:2610.17265](https://arxiv.org/abs/2610.17265)
+26. Vatani H, Ebrahimi Atani R. FedSelect-ME: a secure multi-edge federated learning framework with adaptive client scoring. Preprint, 2025. [arXiv:2511.01898](https://arxiv.org/abs/2511.01898)
+27. Zhang H, Li X, Sen P, Roukos S, Hashimoto T. A closer look at the calibration of differentially private learners. NeurIPS 2022 workshop on Algorithmic Fairness through the Lens of Causality and Privacy. [arXiv:2210.08248](https://arxiv.org/abs/2210.08248)
+28. Maddock S, Cormode G, Maple C. Private federated multiclass post-hoc calibration. Preprint, 2025. [arXiv:2510.01987](https://arxiv.org/abs/2510.01987) \[verify\]
+29. Bu Z, Wang H, Dai Z, Long Q. On the convergence and calibration of deep learning with differential privacy. [arXiv:2106.07830](https://arxiv.org/abs/2106.07830), version 6, 2023. \[verify\]
+30. Nehzati M. Federated learning for 30-day readmission prediction: a controlled evaluation of federation effects versus algorithm standardization across 47 healthcare institutions. Informatics in Medicine Unlocked 2026:101772. [doi:10.1016/j.imu.2026.101772](https://doi.org/10.1016/j.imu.2026.101772) \[verify\]

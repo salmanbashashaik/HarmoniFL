@@ -1,0 +1,57 @@
+[
+  {
+    "hospital": 1,
+    "study": "icu-mortality-24h",
+    "train": true,
+    "export_weights": true,
+    "evaluate": false,
+    "feasibility": "noisy_count",
+    "minimum": 11,
+    "count_budget": 0.1,
+    "max_updates": 30
+  },
+  {
+    "hospital": 2,
+    "study": "icu-mortality-24h",
+    "train": true,
+    "export_weights": true,
+    "evaluate": false,
+    "feasibility": "eligible",
+    "minimum": 11,
+    "count_budget": 0.0,
+    "max_updates": 30
+  },
+  {
+    "hospital": 3,
+    "study": "icu-mortality-24h",
+    "train": true,
+    "export_weights": true,
+    "evaluate": false,
+    "feasibility": "eligible",
+    "minimum": 11,
+    "count_budget": 0.0,
+    "max_updates": 30
+  },
+  {
+    "hospital": 4,
+    "study": "icu-mortality-24h",
+    "train": true,
+    "export_weights": false,
+    "evaluate": false,
+    "feasibility": "deny",
+    "minimum": 11,
+    "count_budget": 0.0,
+    "max_updates": 0
+  },
+  {
+    "hospital": 5,
+    "study": "icu-mortality-24h",
+    "train": false,
+    "export_weights": false,
+    "evaluate": true,
+    "feasibility": "deny",
+    "minimum": 11,
+    "count_budget": 0.0,
+    "max_updates": 0
+  }
+]
