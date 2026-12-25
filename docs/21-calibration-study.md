@@ -15,9 +15,9 @@ Calibration and ranking are separated on purpose. Rescaling a hospital's risks k
 | [Protocol choices, 2026](https://arxiv.org/abs/2610.17265) | 49 eICU hospitals, calibration before and after recalibration | No DP |
 | [Pfohl et al. 2019](https://arxiv.org/abs/1911.05861) | 31 eICU hospitals with DP | Record-level DP; AUROC only, no calibration |
 | [Bu et al. 2023](https://arxiv.org/abs/2106.07830) | At the same privacy, a large clip norm gives similar accuracy and much better calibration than a small one | Not federated, not clinical |
-| [Nehzati 2026](https://www.sciencedirect.com/science/article/pii/S2352914826000420) | Federated readmission model at 47 US institutions with patient-level DP (ε ≤ 1); calibration slope per site ([author's summary](https://axiomera.com/blog/federated-learning-30-day-readmission-prediction); full paper not read yet) | No per-site calibration with DP against without it in that summary |
+| [Nehzati 2026](https://www.sciencedirect.com/science/article/pii/S2352914826000420) | Federated readmission model at 47 US institutions with DP (ε = 1.0, clip norm 1.0) | Pooled Brier and ECE only in the text; no calibration per site, no comparison with and without DP, no clip-norm sweep; the unit of privacy is not stated. (The [author's summary](https://axiomera.com/blog/federated-learning-30-day-readmission-prediction) gives a slope per site that the paper's text does not.) |
 
-So these are **known**: DP hurts calibration, clipping is a cause, a larger clip norm or recalibration helps, and per-site calibration has been reported for a federated model with patient-level DP. What we add is the comparison at each hospital: calibration with and without patient-level DP, whether the known fixes hold hospital by hospital, and whether joining still beats going alone. We found no eICU study that does this; the search was not exhaustive.
+So these are **known**: DP hurts calibration, clipping is a cause, and a larger clip norm or recalibration helps. What we add is the comparison at each hospital: calibration with and without patient-level DP, whether the known fixes hold hospital by hospital, and whether joining still beats going alone. We found no eICU study that does this; the search was not exhaustive.
 
 ## Design
 
