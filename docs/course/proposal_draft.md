@@ -110,10 +110,10 @@ At ε = 3 the odds of death are about 4.4 times what the raw model predicts. Cli
 | AUROC cost | −0.008 | −0.010 | −0.027 | −0.024 |
 | Networks where joining clearly helps the smallest quarter | 1 of 5 | 4 of 5 | 2 of 5 | 4 of 5 |
 
-- **On-site repair depends on training length.** It closed 83% to 89% of the gap for larger hospitals and −9% to 36% for small ones. But on the same hospitals, changing only the learning rate or number of rounds moved it from 16% to 91% (larger) and from −9% to 95% (small). So size was not the cause.
+- **On-site repair depends on training length.** It closed 83% to 89% of the gap for larger hospitals and −9% to 36% for small ones. But on three networks of each kind, changing only the learning rate or number of rounds moved it from 5% to 91% (larger) and from −9% to 95% (small). So training length, not size, was the main cause.
 - **Prevention works better than repair here.** At clip norm 5 little of the gap is left. This agrees with earlier work outside health care (Bu et al., 2023). Small hospitals still pay more, and their risks come out somewhat too high (calibration in the large −0.31).
 
-**Limits.** All networks come from one simulator, whose design favours the own-intercept repair. The ten networks cover one ε and two clip norms, and the training-length check uses one network of each kind.
+**Limits.** All networks come from one simulator, whose design favours the own-intercept repair. The ten networks cover one ε and two clip norms, and the training-length check uses three networks of each kind.
 
 **The rest of the system.** The prototype runs end to end and passed 122 automated tests on December 23, 2026. In a [5-seed test](../results/e8_e12_5_seeds.md), the quality check excluded all four hospitals with planted faults and no clean one; those faults had shifted calibration, not lowered AUROC. The hospital services have run only as separate processes on one machine, not across real hospitals.
 

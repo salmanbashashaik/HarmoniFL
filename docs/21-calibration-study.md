@@ -61,7 +61,7 @@ Full tables: [results/calibration_study_synthetic.md](results/calibration_study_
 
 One network is one draw, so E13 was repeated at ε = 3 on ten more ([results](results/calibration_size_and_clipping.md)).
 
-- **The on-site repair is not dependable.** It closed 83% to 89% of the gap on five networks of larger hospitals and −9% to 36% on five of small ones. The reason is training length, not size: on the same hospitals, changing only the learning rate or the rounds moved it between 16% and 91% (larger) and between −9% and 95% (small).
+- **The on-site repair is not dependable.** It closed 83% to 89% of the gap on five networks of larger hospitals and −9% to 36% on five of small ones. The main reason is training length: on three networks of each kind, changing only the learning rate or the rounds moved it between 5% and 91% (larger) and between −9% and 95% (small). With more training, predicted risks go from too high to too low.
 - **Raising the clip norm from 1 to 5 prevents most of the damage** at these settings: raw cost +0.068 → +0.003 (larger) and +0.034 → +0.012 (small), with a similar AUROC cost.
 
 ## Addition to the protocol, December 25, 2026, before any run on real eICU
