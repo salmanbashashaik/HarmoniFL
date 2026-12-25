@@ -1,6 +1,6 @@
 # HarmoniFL: what patient privacy costs each hospital in a shared ICU risk model
 
-Dec 25, 2026 (first draft Dec 9) · Shaik Salman Basha · Team members: names to be added
+Dec 25, 2026 (first draft Dec 9) · Shaik Salman Basha · Krish Patel · Hrutil Patel
 
 Draft of Assignment 2 (group proposal), CS792/HLTH612, Winter 2027. Written with substantial help from an AI assistant ([disclosure](#ai-use-disclosure)). **Every result here comes from synthetic data. Nothing has been run on real eICU data yet.**
 
@@ -28,14 +28,14 @@ Draft of Assignment 2 (group proposal), CS792/HLTH612, Winter 2027. Written with
 Privacy law (Ontario's PHIPA, HIPAA, GDPR), institutional risk and data-sharing agreements keep raw records inside each hospital. Federated learning avoids moving them, yet of 612 healthcare studies in a 2024 systematic review, only 5.2% (32) had a real-life application (Teo et al., 2024). Three problems matter here:
 
 - **Federated learning alone is not private.** Model updates can reveal patient records (Hatamizadeh et al., 2023), and a released model can reveal who was in its training data (Carlini et al., 2022). DP training (DP-SGD; Abadi et al., 2016) limits both by clipping each patient's influence and adding noise.
-- **The cost to calibration is rarely reported.** DP-SGD miscalibrates models, and clipping is a major cause (Zhang et al., 2022). Of the federated DP studies on hospital data that we checked, one reports calibration per site (Nehzati, 2026), and none compares it with and without DP at each site.
+- **The cost to calibration is rarely reported.** DP-SGD miscalibrates models, and clipping is a major cause (Zhang et al., 2022). Of the federated DP studies on hospital data that we checked, one reports pooled calibration (Nehzati, 2026), and none reports it per hospital or compares it with and without DP.
 - **Hospitals record the same thing differently.** Lab names and units vary, and some sites miss deaths outside the ICU. These errors must be caught inside each hospital, because secure aggregation hides individual updates.
 
 This study would tell a hospital network what a stated privacy guarantee costs each member, and what each can do about it.
 
 ## Closest work and what we add
 
-The AI assistant checked these against the papers in December 2026, except three: for Bu et al. and Maddock et al. it has read only the abstract, and for Nehzati the author's own summary.
+The AI assistant checked these against the papers in December 2026, except two: for Bu et al. and Maddock et al. it has read only the abstract. For Nehzati it read the text but not the figures.
 
 | Work | Setting | Privacy | Calibration |
 | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ The AI assistant checked these against the papers in December 2026, except three
 | Tertulino et al. 2026 (preprint) | 49 eICU hospitals | None | Before and after one shared recalibration |
 | Zhang et al. 2022 | Not federated, not clinical | DP | Shows the damage, and that recalibration helps |
 | Bu et al. 2023 | Not federated, not clinical | DP | A larger clip norm gives much better calibration at the same privacy |
-| Nehzati 2026 | 47 US institutions, readmission | DP; the unit is one patient; ε ≤ 1 | Slope per site; no per-site comparison with and without DP in the author's summary [verify] |
+| Nehzati 2026 | 47 US institutions, readmission | DP; ε = 1; the unit is not stated | Pooled Brier and ECE only; not per site, not with against without DP |
 | Maddock et al. 2025 (preprint) | Federated, not on hospital data | User-level DP | Federated calibration methods |
 
 Each of these pieces has been done before, and we do not claim to be first. That clipping harms calibration, and that a larger clip norm or recalibration helps, is already known. We found no eICU study that compares each hospital's calibration with and without patient-level DP, but our search was not exhaustive. We add:
@@ -110,10 +110,10 @@ At ε = 3 the odds of death are about 4.4 times what the raw model predicts. Cli
 | AUROC cost | −0.008 | −0.010 | −0.027 | −0.024 |
 | Networks where joining clearly helps the smallest quarter | 1 of 5 | 4 of 5 | 2 of 5 | 4 of 5 |
 
-- **On-site repair depends on training length.** It closed 83% to 89% of the gap for larger hospitals and −9% to 36% for small ones. But on the same hospitals, changing only the learning rate or number of rounds moved it from 16% to 91% (larger) and from −9% to 95% (small). So size was not the cause.
+- **On-site repair depends on training length.** It closed 83% to 89% of the gap for larger hospitals and −9% to 36% for small ones. But on three networks of each kind, changing only the learning rate or number of rounds moved it from 5% to 91% (larger) and from −9% to 95% (small). So training length, not size, was the main cause.
 - **Prevention works better than repair here.** At clip norm 5 little of the gap is left. This agrees with earlier work outside health care (Bu et al., 2023). Small hospitals still pay more, and their risks come out somewhat too high (calibration in the large −0.31).
 
-**Limits.** All networks come from one simulator, whose design favours the own-intercept repair. The ten networks cover one ε and two clip norms, and the training-length check uses one network of each kind.
+**Limits.** All networks come from one simulator, whose design favours the own-intercept repair. The ten networks cover one ε and two clip norms, and the training-length check uses three networks of each kind.
 
 **The rest of the system.** The prototype runs end to end and passed 122 automated tests on December 23, 2026. In a [5-seed test](../results/e8_e12_5_seeds.md), the quality check excluded all four hospitals with planted faults and no clean one; those faults had shifted calibration, not lowered AUROC. The hospital services have run only as separate processes on one machine, not across real hospitals.
 

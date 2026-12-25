@@ -15,9 +15,9 @@ Calibration and ranking are separated on purpose. Rescaling a hospital's risks k
 | [Protocol choices, 2026](https://arxiv.org/abs/2610.17265) | 49 eICU hospitals, calibration before and after recalibration | No DP |
 | [Pfohl et al. 2019](https://arxiv.org/abs/1911.05861) | 31 eICU hospitals with DP | Record-level DP; AUROC only, no calibration |
 | [Bu et al. 2023](https://arxiv.org/abs/2106.07830) | At the same privacy, a large clip norm gives similar accuracy and much better calibration than a small one | Not federated, not clinical |
-| [Nehzati 2026](https://www.sciencedirect.com/science/article/pii/S2352914826000420) | Federated readmission model at 47 US institutions with patient-level DP (ε ≤ 1); calibration slope per site ([author's summary](https://axiomera.com/blog/federated-learning-30-day-readmission-prediction); full paper not read yet) | No per-site calibration with DP against without it in that summary |
+| [Nehzati 2026](https://www.sciencedirect.com/science/article/pii/S2352914826000420) | Federated readmission model at 47 US institutions with DP (ε = 1.0, clip norm 1.0) | Pooled Brier and ECE only in the text; no calibration per site, no comparison with and without DP, no clip-norm sweep; the unit of privacy is not stated. (The [author's summary](https://axiomera.com/blog/federated-learning-30-day-readmission-prediction) gives a slope per site that the paper's text does not.) |
 
-So these are **known**: DP hurts calibration, clipping is a cause, a larger clip norm or recalibration helps, and per-site calibration has been reported for a federated model with patient-level DP. What we add is the comparison at each hospital: calibration with and without patient-level DP, whether the known fixes hold hospital by hospital, and whether joining still beats going alone. We found no eICU study that does this; the search was not exhaustive.
+So these are **known**: DP hurts calibration, clipping is a cause, and a larger clip norm or recalibration helps. What we add is the comparison at each hospital: calibration with and without patient-level DP, whether the known fixes hold hospital by hospital, and whether joining still beats going alone. We found no eICU study that does this; the search was not exhaustive.
 
 ## Design
 
@@ -61,7 +61,7 @@ Full tables: [results/calibration_study_synthetic.md](results/calibration_study_
 
 One network is one draw, so E13 was repeated at ε = 3 on ten more ([results](results/calibration_size_and_clipping.md)).
 
-- **The on-site repair is not dependable.** It closed 83% to 89% of the gap on five networks of larger hospitals and −9% to 36% on five of small ones. The reason is training length, not size: on the same hospitals, changing only the learning rate or the rounds moved it between 16% and 91% (larger) and between −9% and 95% (small).
+- **The on-site repair is not dependable.** It closed 83% to 89% of the gap on five networks of larger hospitals and −9% to 36% on five of small ones. The main reason is training length: on three networks of each kind, changing only the learning rate or the rounds moved it between 5% and 91% (larger) and between −9% and 95% (small). With more training, predicted risks go from too high to too low.
 - **Raising the clip norm from 1 to 5 prevents most of the damage** at these settings: raw cost +0.068 → +0.003 (larger) and +0.034 → +0.012 (small), with a similar AUROC cost.
 
 ## Addition to the protocol, December 25, 2026, before any run on real eICU
