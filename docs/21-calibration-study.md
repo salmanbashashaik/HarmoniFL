@@ -14,8 +14,10 @@ Calibration and ranking are separated on purpose. Rescaling a hospital's risks k
 | [Private federated post-hoc calibration, 2025](https://arxiv.org/abs/2510.01987) | Federated calibrators with and without user-level DP | Image and text benchmarks; one global calibrator; nothing per client |
 | [Protocol choices, 2026](https://arxiv.org/abs/2610.17265) | 49 eICU hospitals, calibration before and after recalibration | No DP |
 | [Pfohl et al. 2019](https://arxiv.org/abs/1911.05861) | 31 eICU hospitals with DP | Record-level DP; AUROC only, no calibration |
+| [Bu et al. 2023](https://arxiv.org/abs/2106.07830) | At the same privacy, a large clip norm gives similar accuracy and much better calibration than a small one | Not federated, not clinical |
+| [Nehzati 2026](https://www.sciencedirect.com/science/article/pii/S2352914826000420) | Federated readmission model at 47 US institutions with patient-level DP (ε ≤ 1); calibration slope per site ([author's summary](https://axiomera.com/blog/federated-learning-30-day-readmission-prediction); full paper not read yet) | No per-site calibration with DP against without it in that summary |
 
-So "DP hurts calibration" and "clipping is a cause" are **known**. What we add is the per-hospital clinical version: who pays, what is repairable without releasing anything more, and whether joining still beats going alone. We found no paper that does this on eICU; the search was not exhaustive.
+So these are **known**: DP hurts calibration, clipping is a cause, a larger clip norm or recalibration helps, and per-site calibration has been reported for a federated model with patient-level DP. What we add is the comparison at each hospital: calibration with and without patient-level DP, whether the known fixes hold hospital by hospital, and whether joining still beats going alone. We found no eICU study that does this; the search was not exhaustive.
 
 ## Design
 
@@ -50,17 +52,17 @@ Full tables: [results/calibration_study_synthetic.md](results/calibration_study_
 | ε = 1 | 0.799 | 0.335 | 0.267 | +1.55 |
 
 - **The raw private model badly understates risk.** +1.49 means the odds of death are about 4.4 times what it predicts.
-- **Clipping does it, not noise.** Turning the noise off leaves the same damage. A likely reason: deaths are rare and have the largest gradients, so clipping shrinks them most.
-- **One number per hospital repairs about 90% of it here** (but see the ten further networks below; cost +0.065 → +0.007 at ε = 3), and it never leaves the hospital. Adding a slope does not help here.
+- **Clipping causes the calibration damage, not noise** (at clip norm 1). Turning the noise off leaves it unchanged. Noise accounts for much of the ranking cost. A likely reason: deaths are rare and have the largest gradients, so clipping shrinks them most.
+- **One number per hospital closes about 90% of the gap here** (cost +0.065 → +0.007 at ε = 3) and never leaves the hospital. This depends on the training settings: see below. Adding a slope does not help here.
 - **Ranking loss is small but permanent:** −0.004 AUROC at ε = 3, −0.014 at ε = 1.
 - **Joining still pays for small hospitals** at ε = 3: log loss −0.024 (−0.051 to −0.002) against their own models. The interval is wide and close to 0.
 
-### Ten more networks: size and clip norm
+### Ten more networks, and why the repair varies
 
 One network is one draw, so E13 was repeated at ε = 3 on ten more ([results](results/calibration_size_and_clipping.md)).
 
-- **On-site repair works for larger hospitals (83% to 89% of the cost, 5 of 5 networks) and not reliably for small ones (−9% to 36%).**
-- **Raising the clip norm from 1 to 5 prevents most of the damage** instead of repairing it: raw cost +0.068 → +0.003 (larger) and +0.034 → +0.012 (small), with a similar AUROC cost.
+- **The on-site repair is not dependable.** It closed 83% to 89% of the gap on five networks of larger hospitals and −9% to 36% on five of small ones. The reason is training length, not size: on the same hospitals, changing only the learning rate or the rounds moved it between 16% and 91% (larger) and between −9% and 95% (small).
+- **Raising the clip norm from 1 to 5 prevents most of the damage** at these settings: raw cost +0.068 → +0.003 (larger) and +0.034 → +0.012 (small), with a similar AUROC cost.
 
 ## Addition to the protocol, December 25, 2026, before any run on real eICU
 
@@ -68,13 +70,13 @@ Hypotheses 1 to 5 stand as written and are tested at clip norm 1. The real-data 
 
 6. **Prevention:** at ε = 3, the raw log-loss cost at clip norm 5 is less than half of that at clip norm 1.
 
-The clip norm was chosen on synthetic data only, so it costs no privacy. The ten networks suggest hypothesis 5 may well fail at clip norm 1; it stays as it is.
+Choosing the clip norm on synthetic data costs no privacy. Training and comparing several private models on the real patients does add up: at most the sum of their epsilons, and the averages we report are not DP. The synthetic checks suggest hypotheses 3 and 5 may well fail at clip norm 1, and that 3 depends on training length, which the run fixes in advance (10 rounds, learning rate from the public proxy network). They stay as written.
 
 ## Limits
 
 - Synthetic data: one hidden severity drives every feature, and baseline risks differ between hospitals by design, which favours an own-intercept repair.
 - ε covers training. Normalisation statistics are secure-aggregated but not DP. The shared intercept is not DP either; the on-site ones are not released.
-- Clip norm is fixed at 1.0, and the result depends on it. A check at ε = 3 with clip norms 0.5, 1, 2 and 5, each arm with its own learning rate from the proxy network, on the default 22-hospital network (2 seeds; [results](results/clip_norm_check_synthetic.md); not part of the real-data run): the raw model's log-loss cost fell from +0.035 to +0.022, +0.011 and +0.005, its pooled calibration in the large went from +0.83 and +0.55 to −0.12 and −0.27, and clipping alone cost at least as much as clipping plus noise up to clip norm 2. The AUROC cost did not grow with the clip norm (every interval across 0). So on that network most of the raw cost at clip norm 1 goes away with a larger one, with no visible price in ranking at ε = 3. There the own intercept also repaired only about a third of the cost at clip norm 1, against about 90% on the 40-hospital network above. The chosen learning rate (0.25) comes from a smaller proxy network.
+- The results depend on the training settings (learning rate, rounds, clip norm). The real run uses clip norms 1 and 5. An earlier check at ε = 3 with clip norms 0.5, 1, 2 and 5, each arm with its own learning rate from the proxy network, on the default 22-hospital network (2 seeds; [results](results/clip_norm_check_synthetic.md)): the raw model's log-loss cost fell from +0.035 to +0.022, +0.011 and +0.005, its pooled calibration in the large went from +0.83 and +0.55 to −0.12 and −0.27, and clipping alone cost at least as much as clipping plus noise up to clip norm 2. The AUROC cost did not grow with the clip norm (every interval across 0). So on that network most of the raw cost at clip norm 1 goes away with a larger one, with no visible price in ranking at ε = 3. There the own intercept also repaired only about a third of the cost at clip norm 1, against about 90% on the 40-hospital network above. The chosen learning rate (0.25) comes from a smaller proxy network.
 - Intervals cover variation between hospitals, not patient sampling separately.
 
 ## Run

@@ -32,7 +32,7 @@ Two released models are saved by the suite: `E7_eps3.npz` (patient-level DP, ε 
 Behaviour:
 
 - **ICU admission** is taken from, in order: an Encounter with `partOf` (an ICU stay inside a hospital stay); the earliest `location` entry that mentions an ICU; the encounter start (the card then warns that this may be the hospital admission); the first observation.
-- **Before hour 24** of the ICU stay the service returns an info card, "ICU mortality risk available from <time>", instead of a score, because the model only ever saw patients at hour 24. The current time is used; a request may carry `context.now` for testing.
+- **Before hour 24** of the ICU stay the service returns an info card, "ICU mortality risk available from <time>", instead of a score, because the model only ever saw patients at hour 24. For replay, the latest observation with a supported status supplies the time after patient and ICU reference filtering. A test request may supply `context.now` explicitly.
 - Missing `patient` or `observations` in the prefetch → HTTP 412.
 - Fewer than 5 of the 18 measurements present → an info card saying there isn't enough ICU data.
 - Only Observations with status final, amended or corrected are used; units are converted to UCUM standard units; implausible values are dropped. This mirrors the training cohort.

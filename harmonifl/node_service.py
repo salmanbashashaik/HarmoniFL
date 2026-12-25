@@ -207,16 +207,41 @@ class HospitalNode:
         return {owner: list(share) for owner, share in out.items()}
 
 
-def create_app(node: HospitalNode, token: str | None = None) -> FastAPI:
+def create_app(node: HospitalNode, token: str | None = None, *, study: str | None = None) -> FastAPI:
     app = FastAPI(title=f"HarmoniFL node {node.id}")
 
-    def auth(authorization: str | None):
+    if study is not None:
+        # One local process. Serialize decisions and API calls to avoid a
+        # concurrent refusal between checking approval and releasing results.
+        import asyncio
+        lock = asyncio.Lock()
+
+        @app.middleware("http")
+        async def serialize(request, call_next):
+            async with lock:
+                return await call_next(request)
+
+    def auth(authorization: str | None, *, require_approval=True):
         if token and authorization != f"Bearer {token}":
             raise HTTPException(401, "missing or wrong bearer token")
+
+        if require_approval and study is not None:
+            from .steward import approved
+            if not node.ledger.verify():
+                raise HTTPException(503, "ledger verification failed")
+            if not approved(node.ledger, node.policy, "local", study):
+                refusal(PolicyRefusal(node.policy.hospital_id, "study", "Local approval required"))
 
     def refusal(e: PolicyRefusal):
         node.ledger.append("refusal", **e.to_dict(), policy_hash=node.policy.digest)
         raise HTTPException(403, e.to_dict())
+
+    @app.get(f"/{API}/health")
+    def health(authorization: str | None = Header(None)):
+        auth(authorization, require_approval=False)
+        if not node.ledger.verify():
+            raise HTTPException(503, "ledger verification failed")
+        return {"ready": True}
 
     @app.get(f"/{API}/info")
     def info(authorization: str | None = Header(None)):
@@ -306,5 +331,9 @@ def from_network(network_dir: str | pathlib.Path, hospital_id: int, policy_file:
         raise SystemExit(f"hospital {hospital_id} is not in {network_dir}/registry.json")
     default_policy = pathlib.Path(network_dir) / "policies" / f"{hospital_id}.json"
     pol_path = pathlib.Path(policy_file) if policy_file else default_policy
+    if policy_file and not pol_path.is_file():
+        raise FileNotFoundError(pol_path)
     pol = Policy.load(pol_path) if pol_path.exists() else Policy(hospital_id=str(hospital_id))
+    if pol.hospital_id and pol.hospital_id != str(hospital_id):
+        raise ValueError("The configured policy belongs to another hospital")
     return HospitalNode(infos[hospital_id], pol, ledger_path)

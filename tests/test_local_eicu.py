@@ -95,6 +95,7 @@ def _runner(tmp_path):
     stub = bin_dir / "harmonifl"
     stub.write_text(f"""#!/bin/sh
 echo "$*" >> "{calls}"
+if [ "$1" = "harmonize-eicu" ]; then mkdir -p "$5/network"; echo eicu > "$5/network/SOURCE"; echo "[]" > "$5/network/registry.json"; fi
 if [ "$1" = "$FAIL" ]; then
   echo "Traceback (most recent call last):" >&2
   echo '  File "x.py", line 1, in <module>' >&2
@@ -140,3 +141,13 @@ def test_run_local_eicu_picks_up_where_it_stopped(tmp_path):
     assert run(MIN_MEMORY_GIB="8")[1] == ["preflight-eicu"]
     (private / "logs" / "2-harmonize.done").unlink()
     assert run(MIN_MEMORY_GIB="8")[1] == ["harmonize-eicu", "calibration", "suite", "share"]
+
+
+def test_run_local_eicu_never_reports_a_synthetic_network_as_eicu(tmp_path):
+    run = _runner(tmp_path)
+    network = tmp_path / "private" / "network"
+    assert run(fail="suite")[1][-1] == "suite"
+    for change in (lambda: (network / "SOURCE").write_text("synthetic"), lambda: (network / "SOURCE").unlink()):
+        change()
+        done, calls = run()
+        assert done.returncode == 1 and calls == [] and "No eICU network" in done.stderr

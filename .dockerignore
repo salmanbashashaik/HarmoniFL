@@ -1,0 +1,12 @@
+.git
+**/__pycache__
+**/*.duckdb*
+**/*.parquet
+**/*.ndjson*
+**/*.csv*
+!harmonifl/mappings/source_to_concept_map.csv
+**/*.env
+**/*.jsonl
+data
+runs
+.venv

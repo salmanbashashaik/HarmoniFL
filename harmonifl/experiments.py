@@ -207,6 +207,11 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
               epsilons=(1.0, 3.0, 8.0), audits: bool = True, faults: bool = True, gate: bool = True,
               tune: bool = True, synthetic: bool = True) -> dict:
     workdir = pathlib.Path(workdir)
+    registry = workdir / "network" / "registry.json"
+    if registry.exists() and (audits or faults):
+        marker = registry.with_name("SOURCE")
+        if not marker.exists() or marker.read_text().strip() != "synthetic":
+            raise ValueError("Use --no-audits --no-faults for external networks")
     synth_cfg = synth_cfg or synth.SynthConfig()
     ledger = Ledger(workdir / "ledger.jsonl")
     all_infos, gates, frames, _ = prepare(workdir / "network", synth_cfg)
@@ -462,7 +467,17 @@ def _pm(pair, nd=3, sign="") -> str:
     return f"{mean:{sign}.{nd}f}" + (f" \u00b1 {sd:.{nd}f}" if sd is not None else "")
 
 
-def summary_table(rows: list[dict]) -> list[str]:
+def _without_worst(lines: list[str], worst: bool) -> list[str]:
+    """worst=False drops the worst-hospital column: it is one hospital's own value, which may not be shared."""
+    head = next(i for i, line in enumerate(lines) if "| worst-hospital AUROC |" in line)
+    col = [c.strip() for c in lines[head].split("|")].index("worst-hospital AUROC")
+    if worst:
+        return lines
+    return [line if i < head else "|".join(c for k, c in enumerate(line.split("|")) if k != col)
+            for i, line in enumerate(lines)]
+
+
+def summary_table(rows: list[dict], worst: bool = True) -> list[str]:
     lines = ["| Experiment | seeds | AUROC | AUPRC | worst-hospital AUROC | cal. slope | cal. in the large | Brier | "
              "ECE | eps (max) | lr chosen |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -471,7 +486,7 @@ def summary_table(rows: list[dict]) -> list[str]:
                      f"{_pm(a['cal_slope'], 2)} | {_pm(a['citl'], 2)} | {_pm(a['brier'])} | {_pm(a['ece'])} | "
                      f"{_fmt(a['epsilon_max'], 2)} | "
                      f"{', '.join(f'{x:g}' for x in a['lrs'])} |")
-    return lines
+    return _without_worst(lines, worst)
 
 
 FEDERATED = ("E3", "E4", "E5", "E7", "E9", "E10", "E11")  # train across hospitals, on E2's cohort and test patients
@@ -502,7 +517,7 @@ def paired_differences(rows: list[dict], reference: str = "E2 centralized") -> l
     return out
 
 
-def paired_table(rows: list[dict]) -> list[str]:
+def paired_table(rows: list[dict], worst: bool = True) -> list[str]:
     """`paired_differences` as a report section; empty without a centralised arm and a federated one."""
     diffs = paired_differences(rows)
     if not diffs:
@@ -511,7 +526,8 @@ def paired_table(rows: list[dict]) -> list[str]:
              "Each federated arm on E2's cohort (E3\u2013E5, E7, E9\u2013E11) minus E2, seed by seed: mean \u00b1 SD "
              "of the differences. "
              "Every seed tests the same patients, so the SD shows how much training varies, not how much the "
-             "test set could. Higher is better for AUROC, AUPRC and worst-hospital AUROC, lower for Brier and ECE; "
+             "test set could. Higher is better for " + ("AUROC, AUPRC and worst-hospital AUROC" if worst
+                                                       else "AUROC and AUPRC") + ", lower for Brier and ECE; "
              "a calibration slope of 1 and calibration in the large (the calibration intercept with the slope "
              "fixed at 1) of 0 are ideal. An arm a hospital's policy left a hospital out of is tested on fewer "
              "patients and isn't paired.", "",
@@ -521,7 +537,7 @@ def paired_table(rows: list[dict]) -> list[str]:
     for d in diffs:
         lines.append(f"| {d['experiment']} | {d['seeds']} | "
                      + " | ".join(_pm(d[key], nd, sign="+") for key, nd in PAIRED) + " |")
-    return lines
+    return _without_worst(lines, worst)
 
 
 def report(out: dict) -> str:

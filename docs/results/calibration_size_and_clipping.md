@@ -13,7 +13,7 @@ Five networks of small hospitals (150 to 900 stays) and five of larger ones (500
 | ε = 3, C = 5 | +0.003 (+0.001 to +0.004) | +0.004 (+0.002 to +0.005) | -0.010 (-0.014 to -0.008) | +0.06 (-0.03 to +0.16) | 4 of 5 networks |
 | Clipping only, C = 5 | +0.002 (+0.000 to +0.003) | +0.001 (+0.000 to +0.002) | -0.002 (-0.004 to -0.001) | +0.11 (+0.02 to +0.20) | 4 of 5 networks |
 
-Share of the raw cost the own intercept removes at ε = 3, C = 1: 86%, 88%, 83%, 89%, 87%.
+Share of the raw cost the own intercept closes at ε = 3, C = 1: 86%, 88%, 83%, 89%, 87%.
 
 ## Small hospitals, 150 to 900 stays
 
@@ -24,13 +24,35 @@ Share of the raw cost the own intercept removes at ε = 3, C = 1: 86%, 88%, 83%,
 | ε = 3, C = 5 | +0.012 (+0.002 to +0.018) | +0.013 (+0.003 to +0.021) | -0.024 (-0.052 to -0.006) | -0.31 (-0.36 to -0.27) | 4 of 5 networks |
 | Clipping only, C = 5 | -0.000 (-0.006 to +0.003) | +0.002 (-0.000 to +0.004) | -0.003 (-0.003 to -0.002) | -0.01 (-0.05 to +0.03) | 4 of 5 networks |
 
-Share of the raw cost the own intercept removes at ε = 3, C = 1: -9%, 36%, 18%, 20%, 14%.
+Share of the raw cost the own intercept closes at ε = 3, C = 1: -9%, 36%, 18%, 20%, 14%.
+
+## Is it hospital size? No: training length
+
+Larger hospitals also take more training steps, so size and training length change together above. This check keeps the hospitals of network 101 and changes only the learning rate or the number of rounds (ε = 3, clip norm 1, 2 seeds, the no-DP model unchanged).
+
+| Hospitals | Learning rate | Rounds | Raw cost | Cost with own intercept | Share closed |
+|---|---|---|---|---|---|
+| Larger | 0.25 | 4 | +0.019 | +0.016 | 16% |
+| Larger | 0.1 | 10 | +0.034 | +0.021 | 40% |
+| Larger | 0.25 | 10 (as above) | +0.064 | +0.009 | 86% |
+| Larger | 0.1 | 30 | +0.073 | +0.006 | 91% |
+| Small | 0.25 | 4 | +0.051 | +0.005 | 91% |
+| Small | 0.1 | 10 | +0.052 | +0.003 | 95% |
+| Small | 0.25 | 10 (as above) | +0.011 | +0.012 | −9% |
+| Small | 0.1 | 30 | +0.030 | +0.013 | 58% |
+| Small | 0.25 | 30 | +0.077 | +0.010 | 86% |
+| Small | 0.25 | 60 | +0.097 | +0.020 | 79% |
+
+A likely reading: training starts from a 50% risk for everyone, moves down past the true level, and under clipping settles too low. Far from the crossing point, the error is mostly one shift for all patients, which one number can undo. Near it, the raw cost is small and little of what is left is a shift. We did not test this reading directly.
 
 ## What it shows
 
-- **The repair depends on hospital size.** At clip norm 1 a hospital's own intercept removes 83% to 89% of the cost on every network of larger hospitals, but −9% to 36% on networks of small ones.
-- **A larger clip norm mostly prevents the damage.** At ε = 3, clip norm 5 instead of 1 cuts the raw cost from +0.068 to +0.003 (larger hospitals) and from +0.034 to +0.012 (small), with a similar AUROC cost. With little left to repair, the own intercept then adds nothing on average.
-- **Clipping, not noise, again.** At clip norm 1 clipping alone costs about as much as clipping plus noise at both sizes.
-- **Going alone is a close call for the smallest hospitals at clip norm 1.** Joining beats their own model clearly in 1 of 5 networks of larger hospitals and 2 of 5 of small ones; at clip norm 5, in 4 of 5 of both.
+- **How much one on-site number repairs depends on the training settings, not on hospital size as such.** The ten networks alone (83% to 89% for larger hospitals, −9% to 36% for small ones) suggested size; the check above shows either group can land anywhere from about 0% to 90%.
+- **A larger clip norm mostly prevents the damage** at these settings: at ε = 3, clip norm 5 instead of 1 cuts the raw cost from +0.068 to +0.003 (larger hospitals) and from +0.034 to +0.012 (small), with a similar AUROC cost. This agrees with published work outside health care ([Bu et al.](https://arxiv.org/abs/2106.07830), [Zhang et al.](https://arxiv.org/abs/2210.08248)). At clip norm 5 an own intercept still lowers log loss, but it does not narrow the gap to the no-DP model.
+- **At clip norm 1, clipping explains the raw calibration cost.** Clipping alone costs about as much as clipping plus noise. Noise still accounts for much of the ranking cost, and at clip norm 5 for the cost left at small hospitals.
+- **The shared intercept closes more of the gap than the own one** on all ten networks (92% to 99% for larger hospitals, 34% to 104% for small), but it is a release without DP.
+- **Whether joining pays for the smallest hospitals is a close call at clip norm 1.** Joining beats their own model clearly in 1 of 5 networks of larger hospitals and 2 of 5 of small ones; at clip norm 5, in 4 of 5 of both.
 
-Limits: one simulator, 2 training seeds, one ε, two clip norms. Size changes both training and validation data, so this does not say which of the two drives the repair.
+**How to read "share closed".** Costs compare two models given the same recalibration, and the model without DP also improves with its own intercept (by about 0.010 on these networks). So the share is how much of the *gap* closes. −9% does not mean the correction made predictions worse: on that network the private model's log loss still fell from 0.324 to 0.304.
+
+Limits: one simulator, 2 training seeds, one ε, two clip norms; the training-length check uses one network of each kind.

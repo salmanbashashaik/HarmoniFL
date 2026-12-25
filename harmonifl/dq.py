@@ -106,6 +106,8 @@ def network_reference(contributions: dict[str, np.ndarray], regions: dict[str, s
     aggregator sees only masked vectors and learns the regional total; the coordinator adds
     the regional totals. No party sees one hospital's counts.
     """
+    if min_k < 2 or len(contributions) < min_k:
+        raise ValueError("Quality reference requires at least min_k hospitals and min_k >= 2")
     groups: dict[str, list[str]] = {}
     for hid in sorted(contributions):
         groups.setdefault(regions[hid], []).append(hid)
@@ -113,7 +115,7 @@ def network_reference(contributions: dict[str, np.ndarray], regions: dict[str, s
     total = np.zeros(2)
     for name, members in sorted(groups.items()):
         total += secure_sum({h: contributions[h] for h in members}, context=f"dq-reference|{name}".encode(),
-                            min_k=min(min_k, len(contributions)))
+                            min_k=min_k)
     return np.round(total)
 
 

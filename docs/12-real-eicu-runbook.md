@@ -26,8 +26,10 @@ The script refuses output folders inside the repository or in cloud-synced locat
 1. `harmonifl crosssite-check --eicu-dir DIR`: one aggregate number, how many patients have stays at more than one hospital. It decides whether the cross-site composition experiment is possible.
 2. `harmonifl harmonize-eicu --eicu-dir DIR --out OUT --min-stays 500`: stages the large tables to Parquet (in-scope labs only, −24 h to +48 h around ICU admission, each 5-minute vital labelled with its hour) and builds one OMOP database per hospital with at least 500 stays, from that hospital's hourly vital medians. DuckDB's temporary files go to `OUT/network/staging/tmp`, not the folder you run the script from. On synthetic data, building the databases took about 1 s per 1,000 stays, and the step's memory follows the largest hospital, not the size of the files, and grows little with it: under 1.8 GiB at both sizes tried and for a single hospital of 10,000 stays ([full-size rehearsal](#full-size-rehearsal-synthetic-data)).
 3. `harmonifl calibration --out OUT --seeds 5`: E13, the core study ([docs/21](21-calibration-study.md)): what patient-level DP costs each hospital in calibration and ranking, and what each can repair on site. It runs before the suite so the main result is in hand even if the long suite stops. Per-hospital values go only to `OUT/calibration_hospitals_PRIVATE.json`. On synthetic data with a tenth of eICU's stays, one seed took 7 minutes on 2 cores, most of it choosing learning rates on a public synthetic network, which takes as long at any size ([full-size rehearsal](#full-size-rehearsal-synthetic-data)).
-4. `harmonifl suite --out OUT --seeds 5 --no-faults`: E1–E7 and E9–E12 plus audits. The quality gate excludes failing hospitals from every arm (`--no-gate` to inspect). On synthetic data with a tenth of eICU's stays, one seed took 8 minutes on 2 cores, about half of it choosing the DP arms' learning rates on the public synthetic network, which takes as long at any size but is repeated for every seed ([full-size rehearsal](#full-size-rehearsal-synthetic-data)).
+4. `harmonifl suite --out OUT --seeds 5 --no-faults --no-audits`: E1–E7 and E9–E12 without fixture-only audits. The quality gate excludes failing hospitals from every arm (`--no-gate` to inspect). On synthetic data with a tenth of eICU's stays, one seed took 8 minutes on 2 cores, about half of it choosing the DP arms' learning rates on the public synthetic network, which takes as long at any size but is repeated for every seed ([full-size rehearsal](#full-size-rehearsal-synthetic-data)).
 5. `harmonifl share --run OUT`: writes `shareable_summary.md` with aggregates only (no per-hospital counts, no rows, small cells suppressed): every arm's AUROC, AUPRC, worst-hospital AUROC, calibration slope and intercept, Brier score and ECE, and each federated arm's differences from centralised training, seed by seed ([docs/10](10-experiments-and-results.md#protocol)), followed by E13's `calibration_study.md`. Every hospital average and interval in E13 rests on at least 4 hospitals; one resting on fewer is shown as n/a, because with 3 or fewer the end of a 95% interval can be one hospital's own value. On the same synthetic data it took 5 s.
+
+For a one-seed rehearsal, set `SEEDS=1` before the script command and choose a separate output directory. The default is five seeds. The runner disables fault injection and synthetic-fixture audits on external registries.
 
 ### If a step fails, or you run the script again
 
@@ -82,6 +84,8 @@ eICU's stays and hospitals are from [Pollard et al. 2018](https://pmc.ncbi.nlm.n
 | Added on disk | 151 MiB, all of it `OUT/proxy_network`; the results are a few kilobytes |
 
 The proxy network is `synth.SynthConfig(seed=1000)`, public synthetic data, so tuning on it costs no privacy and takes as long whatever the real data. E13 tries 3 learning rates for each arm without clipping and 4 for each clipped arm, 22 runs in all, once, before the first seed.
+
+**Since December 25** the script also trains every private arm at clip norm 5: ten arms instead of six, and 46 learning-rate runs instead of 22, so expect step 3 to take about twice as long as the times here. Not measured again yet.
 
 **Step 3 at ×2** (one seed, the same way, in a later session on a machine of the same kind). The ×2 files were made again (44,463 stays); step 2 again built 29 hospitals (58 s, 1,746 MiB, 486 MiB under `OUT/network`), and all 29 passed the gate, with 17,844 training patients between them, 2.13 times ×1's 8,385. Step 3 took 375 s, peaked at 1,179 MiB and added the same 151 MiB (`OUT/proxy_network`). Its first arm finished at 263 s, against 344 s at ×1, although before it only loading the hospitals grows with the size: this session ran faster, so its times can't be set against the ×1 table above. To compare the two sizes, the six arms of one seed ran again in this session, at ×1 then ×2, twice, as `calstudy.run`'s loop runs them (training, scoring, per-hospital rows), with the learning rates step 3 had chosen; these come from the proxy network alone, so they are the same at both sizes.
 
@@ -141,7 +145,7 @@ Adding up the estimates, the whole script on 2 cores at eICU's size: well under 
 
 ## What to look at afterwards (in the shareable summary)
 
-- E13: each of [docs/21's five hypotheses](21-calibration-study.md#hypotheses-written-before-any-run-on-real-eicu), held or not, read off its tables.
+- E13: each of [docs/21's six hypotheses](21-calibration-study.md#hypotheses-written-before-any-run-on-real-eicu), held or not, read off its tables.
 - How many hospitals the quality gate excluded and which checks failed most. Real-data thresholds are uncalibrated defaults.
 - Whether flat FL still matches centralised training.
 - The privacy–utility curve and worst-hospital AUROC.

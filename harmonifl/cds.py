@@ -80,6 +80,7 @@ def features_from_fhir(patient: dict, observations: list[dict], encounter: dict 
             rows.append((m.key, _utc(o["effectiveDateTime"]), value))
     obs = pd.DataFrame(rows, columns=["key", "t", "v"])
     t0, anchor = icu_admission(encounter, obs.t.min() if len(obs) else None)
+    obs["t"] = pd.to_datetime(obs["t"])
     obs = obs[(obs.t >= t0) & (obs.t < t0 + pd.Timedelta(hours=window_hours))]
     rec = dict.fromkeys(FEATURES, np.nan)
     rec["age"] = float(t0.year - int(patient["birthDate"][:4])) if patient.get("birthDate") else np.nan
@@ -128,12 +129,25 @@ def create_app(model_path: str) -> FastAPI:
         pre = request.get("prefetch") or {}
         if not pre.get("patient") or pre.get("observations") is None:
             raise HTTPException(status_code=412, detail="prefetch must include patient and observations")
+        patient_id = pre["patient"].get("id")
+        enc = pre.get("encounter") or {}
+        if patient_id and enc.get("subject", {}).get("reference", f"Patient/{patient_id}") != f"Patient/{patient_id}":
+            raise HTTPException(status_code=412, detail="Patient and encounter do not match")
         obs = [e["resource"] for e in pre["observations"].get("entry", [])]
+        if patient_id:
+            # Another patient's observation is dropped; one with no subject came from this patient's query.
+            obs = [o for o in obs if f"/{o.get('subject', {}).get('reference', f'Patient/{patient_id}')}"
+                   .endswith(f"/Patient/{patient_id}")]
+        if enc.get("partOf") and enc.get("id"):
+            obs = [o for o in obs if o.get("encounter", {}).get("reference") == f"Encounter/{enc['id']}"]
         df, info = features_from_fhir(pre["patient"], obs, pre.get("encounter"))
         # The model only ever saw patients at hour 24 of their ICU stay: no score before then.
-        # `context.now` (ISO time) is optional and meant for testing; otherwise the current time.
+        # Historical feeds may end before hour 24. Wall time is not evidence
+        # that the observation window was completed.
         now = request.get("context", {}).get("now")
-        now = _utc(now) if now else pd.Timestamp.now(tz="UTC").tz_convert(None)
+        times = [_utc(o["effectiveDateTime"]) for o in obs
+                 if o.get("effectiveDateTime") and o.get("status") in MAPPED]
+        now = _utc(now) if now else max(times, default=pd.Timestamp(info["t0"]))
         ready_at = pd.Timestamp(info["t0"]) + pd.Timedelta(hours=info["window_hours"])
         if now < ready_at:
             return {"cards": [{"summary": f"ICU mortality risk available from {ready_at:%Y-%m-%d %H:%M} UTC "

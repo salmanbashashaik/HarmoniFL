@@ -6,6 +6,12 @@ HarmoniFL is a standards-first, privacy-audited, hierarchical federated learning
 
 > **Status (v0.8):** works end to end on synthetic, eICU-shaped data (no real patients), both as a simulator and as **separate hospital services talking to a coordinator over HTTP**, with per-hospital policy files. It has not run across real machines or real hospitals, and its numbers are not clinical evidence. See [what's real and what isn't](docs/04-architecture.md#whats-real-today-and-what-isnt) and the [issues](https://github.com/salmanbashashaik/HarmoniFL/issues) for the roadmap.
 
+## The questions we study
+
+**Main question:** what does patient-level privacy cost each hospital in calibration and ranking, and can it be prevented or repaired? See [docs/21](docs/21-calibration-study.md). A [live demo](https://salmanbashashaik.github.io/harmonifl/) runs trained models in the browser on synthetic patients.
+
+**Second study:** does hospital order matter? Reversing the order changed AUROC by 0.023 on average in 75 paired synthetic comparisons. See the [technical report](docs/course/report.md), [reproduction commands](docs/course/runbook.md), [slides](docs/course/HarmoniFL.pdf) and [issue index](docs/course/status.md).
+
 ## Why
 
 - One hospital rarely has enough patients to train a good model; on our synthetic network, hospitals training alone averaged 0.65 AUROC and the worst scored 0.49 (a coin flip).

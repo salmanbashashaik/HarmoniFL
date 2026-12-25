@@ -23,6 +23,7 @@ Policy v0 fields (all optional; defaults are the project's current hard-coded be
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 import pathlib
 from dataclasses import asdict, dataclass, field, fields
@@ -53,6 +54,18 @@ class Policy:
 
     def __post_init__(self):
         object.__setattr__(self, "allowed_outputs", tuple(self.allowed_outputs))
+        if not isinstance(self.hospital_id, str):
+            raise ValueError("hospital_id must be text")
+        if type(self.participate) is not bool or type(self.require_dp_training) is not bool:
+            raise ValueError("Participation and DP settings must be booleans")
+        for value in (self.min_cell, self.min_secagg_k, self.min_age_band_years):
+            if type(value) is not int:
+                raise ValueError("Policy thresholds must be integers")
+        for value in (self.count_epsilon_budget, self.max_training_epsilon):
+            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+                raise ValueError("Policy budgets must be finite numbers")
+        if self.count_epsilon_budget is None:
+            raise ValueError("Missing count budget")
         errors = []
         if self.min_cell < 1:
             errors.append("min_cell must be >= 1")
@@ -126,10 +139,22 @@ class CountBudget:
     @classmethod
     def from_ledger(cls, policy: Policy, ledger, node: str) -> "CountBudget":
         """The budget must survive restarts: start from every count already charged to `node`."""
-        spent = sum(e.get("epsilon", 0.0) for e in ledger.entries() if e["kind"] == "dp_count" and e["node"] == node)
+        if not ledger.verify():
+            raise ValueError("Cannot reconstruct count budget from an invalid ledger")
+        from .ledger import count_node
+
+        spent = 0.0
+        for e in ledger.entries():
+            if e["kind"] == "dp_count" and count_node(e["node"]) == count_node(node):
+                cost = e.get("epsilon")
+                if type(cost) not in (int, float) or not math.isfinite(cost) or cost <= 0:
+                    raise ValueError("Invalid count ledger charge")
+                spent += cost
         return cls(policy, spent)
 
     def spend(self, epsilon: float) -> None:
+        if type(epsilon) not in (int, float) or not math.isfinite(epsilon) or epsilon <= 0:
+            raise ValueError("Invalid epsilon")
         self.policy.check_output("counts")
         if self.spent + epsilon > self.policy.count_epsilon_budget + 1e-12:
             raise PolicyRefusal(self.policy.hospital_id, "count_epsilon_budget",
@@ -152,6 +177,8 @@ def load_policies(directory: str | pathlib.Path, hospital_ids: list) -> dict[str
     for hid in hospital_ids:
         f = directory / f"{hid}.json"
         p = Policy.load(f) if f.exists() else Policy()
+        if p.hospital_id and p.hospital_id != str(hid):
+            raise ValueError(f"Policy for another hospital in {f.name}")
         out[str(hid)] = p if p.hospital_id else Policy.from_dict({**p.to_dict(), "hospital_id": str(hid)})
     return out
 

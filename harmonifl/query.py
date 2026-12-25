@@ -14,6 +14,7 @@ verified generalisation (Topic 2) are meant to build on this interface.
 """
 from __future__ import annotations
 
+import math
 import secrets
 from dataclasses import asdict, dataclass, field
 from random import Random
@@ -41,6 +42,12 @@ class CountQuery:
         bad = set(self.group_by) - set(GROUPABLE)
         if bad:
             raise ValueError(f"cannot group by {sorted(bad)}; choose from {list(GROUPABLE)}")
+        if len(set(self.group_by)) != len(self.group_by):
+            raise ValueError("Duplicate group-by dimension")
+        if type(self.age_band_years) is not int or not math.isfinite(self.epsilon):
+            raise ValueError("Use a finite budget and integer age width")
+        if not self.cohort.first_stay_only:
+            raise ValueError("Patient counts require the first stay per person")
         if self.epsilon <= 0 or self.age_band_years < 1:
             raise ValueError("epsilon must be > 0 and age_band_years >= 1")
 
@@ -56,9 +63,11 @@ def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tu
                    "ELSE 'female_or_unknown' END",
             "died": "c.died::INT"}
     sel = [f"{cols[g]} AS {g}" for g in q.group_by]
-    by = ", ".join(q.group_by) if q.group_by else "1"
+    by = ", ".join(str(i+1) for i in range(len(sel)))
     sql = (f"SELECT {', '.join(sel + ['count(DISTINCT c.person_id) AS n'])} "
-           f"FROM ({cohort_sql(q.cohort)}) c GROUP BY {by} ORDER BY {by}")
+           f"FROM ({cohort_sql(q.cohort)}) c")
+    if by:
+        sql += f" GROUP BY {by} ORDER BY {by}"
     rows = con.execute(sql).fetchall()
     return {tuple(r[:-1]): int(r[-1]) for r in rows}
 
@@ -66,6 +75,8 @@ def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tu
 def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget: CountBudget,
            rng: Random) -> dict:
     """One hospital's answer. Raises PolicyRefusal if the policy forbids it or the budget is spent."""
+    if budget.policy != policy:
+        raise ValueError("Budget does not match hospital policy")
     budget.spend(q.epsilon)  # checks participation, 'counts' output and the remaining budget
     width = max(q.age_band_years, policy.min_age_band_years) if "age_band" in q.group_by else None
     reason = None
@@ -84,7 +95,13 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
             suppressed += 1
             continue
         cells.append({**label, "count": noisy})
-    return {"hospital": policy.hospital_id, "age_band_years": width, "level_reason": reason,
+    if not cells:
+        reason = "no cells released under the suppression threshold"
+    elif not q.group_by:
+        reason = "a total answers the request"
+    level = "suppressed" if not cells else ("total" if not q.group_by else "stratified")
+    return {"hospital": policy.hospital_id, "age_band_years": width, "level_reason": reason or "as requested",
+            "output_level": level,
             "cells": cells, "suppressed_cells": suppressed, "epsilon": q.epsilon, "min_cell": policy.min_cell}
 
 

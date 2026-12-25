@@ -233,6 +233,7 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
     w0 = parameters_to_vector(fl.make_model(cfg.model, f).parameters()).detach().numpy().astype(np.float64)
     w, best = w0.copy(), (np.inf, 0, w0.copy())
     for r in range(cfg.rounds):
+        before = sum(c.bytes for c in clients.values())
         regional = {}
         for g, members in groups.items():
             w_g = w.copy()
@@ -246,7 +247,10 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
         num, den = secure_sum(live(ids), "val_loss", f"val|r{r}",
                               {"weights": w.tolist(), "model": cfg.model})
         val = num / den
-        run_.history.append({"round": r + 1, "val_loss": float(val)})
+        payload = sum(c.bytes for c in clients.values()) - before
+        run_.history.append({"round": r + 1, "val_loss": float(val), "payload_bytes": payload})
+        if ledger is not None:
+            ledger.append("network_round", round=r + 1, payload_bytes=payload)
         if val < best[0] or not cfg.select_best:
             best = (val, r + 1, w.copy())
         log(f"round {r + 1}/{cfg.rounds}: federated validation loss {val:.4f}")
@@ -296,6 +300,9 @@ def report(run_: NetworkRun) -> str:
     if run_.dropped:
         lines.append(f"- Stopped answering and left out of the rest of the study: {', '.join(run_.dropped)} "
                      "(not evaluated; each one's own ledger lists what it released)")
+    lines += ["", "## Round payloads (training and validation, excluding HTTP headers)", ""]
+    lines.extend(f"- Round {entry['round']} moved {entry['payload_bytes']:,} bytes"
+                 for entry in run_.history if "payload_bytes" in entry)
     return "\n".join(lines) + "\n"
 
 

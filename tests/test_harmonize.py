@@ -17,6 +17,15 @@ def test_generator_is_deterministic_and_eicu_shaped(tables):
     assert not (tables["patient"].hospitaldischargestatus.eq("Expired") & ~last).any()
 
 
+def test_unmapped_measurement_keeps_raw_value_without_canonical_unit():
+    keys = pd.Series([None, "glucose"], index=[4, 9])
+    values = pd.Series([7.0, 7.0], index=keys.index)
+    units = pd.Series(["mmol/L", "mmol/L"], index=keys.index)
+    converted, canonical = eicu.normalize_values(keys, values, units)
+    assert converted.loc[4] == 7.0 and pd.isna(canonical.loc[4])
+    assert np.isclose(converted.loc[9], 7.0 * 18.016) and canonical.loc[9] == "mg/dL"
+
+
 def test_si_units_are_converted(tables):
     vocab, stcm = Vocabulary(), load_source_to_concept_map(Vocabulary())
     si = synth.generate(synth.SynthConfig(seed=3, regions={"Midwest": 1}, n_unknown_region=0,

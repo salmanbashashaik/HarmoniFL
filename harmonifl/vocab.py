@@ -122,12 +122,19 @@ class Vocabulary:
 
     def load_athena(self, concept_csv: str | pathlib.Path) -> list[tuple[str, str]]:
         """Replace local ids with Athena standard ids. Returns codes that were not found."""
-        athena = pd.read_csv(concept_csv, sep="\t", dtype=str, usecols=["concept_id", "vocabulary_id",
-                                                                         "concept_code", "standard_concept"])
-        athena = athena[athena.vocabulary_id.isin(["LOINC", "UCUM"])]
-        lookup = {(r.vocabulary_id, r.concept_code): int(r.concept_id) for r in athena.itertuples()}
-        missing = [c for c in self.ids if c not in lookup]
-        self.ids = {c: lookup.get(c, cid) for c, cid in self.ids.items()}
+        local = _local_ids()
+        lookup = {}
+        for chunk in pd.read_csv(concept_csv, sep="\t", dtype=str, chunksize=100_000,
+                                 keep_default_na=False, quoting=3):
+            for row in chunk[chunk.standard_concept == "S"].itertuples():
+                key = (row.vocabulary_id, row.concept_code)
+                if key not in local or getattr(row, "invalid_reason", ""):
+                    continue
+                cid = int(row.concept_id)
+                if cid <= 0 or lookup.setdefault(key, cid) != cid:
+                    raise ValueError(f"Invalid or ambiguous Athena mapping for {key}")
+        missing = [c for c in local if c not in lookup]
+        self.ids = {**local, **lookup}
         self.source = f"athena:{pathlib.Path(concept_csv).name}"
         return missing
 

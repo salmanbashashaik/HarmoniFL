@@ -10,6 +10,7 @@
 #   - the only file meant to leave your machine is <out>/shareable_summary.md.
 # Run it again after a failure: steps that already finished are skipped (docs/12).
 set -euo pipefail
+umask 077
 SEEDS="${SEEDS:-5}"
 case "$SEEDS" in
   1|5) ;;
@@ -20,9 +21,11 @@ EICU_DIR="${1:?usage: run_local_eicu.sh /path/to/eicu-crd/2.0 [private_out_dir]}
 OUT="${2:-$HOME/harmonifl_private/eicu}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
-case "$(cd "$(dirname "$OUT")" 2>/dev/null && pwd || echo "$OUT")/" in
-  "$REPO"/*) echo "Refusing: '$OUT' is inside the repository. Use a private folder outside it." >&2; exit 1 ;;
-esac
+OUT="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$OUT")"
+if [[ "$OUT" == "$REPO" || "$OUT" == "$REPO/"* ]]; then
+  echo "Refusing output inside the repository." >&2
+  exit 1
+fi
 case "$OUT" in
   "$HOME/Desktop"*|"$HOME/Documents"*|*"Mobile Documents"*|*Dropbox*|*"Google Drive"*|*OneDrive*)
     echo "Refusing: '$OUT' may be cloud-synced. Use e.g. \$HOME/harmonifl_private/eicu" >&2; exit 1 ;;
@@ -73,10 +76,17 @@ step 1-crosssite harmonifl crosssite-check --eicu-dir "$EICU_DIR"
 ran=""
 echo "== 2/5 eICU -> per-hospital OMOP (staging takes a while: vitalPeriodic is large)"
 step 2-harmonize harmonifl harmonize-eicu --eicu-dir "$EICU_DIR" --out "$OUT" --min-stays 500
+# Without its network, `calibration` would quietly build a synthetic one: never report that as eICU.
+[ "$(cat "$OUT/network/SOURCE" 2>/dev/null)" = "eicu" ] && [ -f "$OUT/network/registry.json" ] || {
+  echo "No eICU network in $OUT/network. Delete $OUT/logs/2-harmonize.done and run this script again." >&2; exit 1; }
 echo "== 3/5 E13, the core study: what patient-level DP costs each hospital, and what it can repair on site; $SEEDS seed(s)"
-step 3-calibration harmonifl calibration --out "$OUT" --seeds "$SEEDS"
-echo "== 4/5 experiments E1-E7, E9-E12 + audits, $SEEDS seed(s)"
-step 4-suite suite --out "$OUT" --seeds "$SEEDS" --no-faults
+calibration() {  # like the suite, a run that did not finish leaves its ledger aside
+  [ ! -f "$OUT/calibration_ledger.jsonl" ] || mv "$OUT/calibration_ledger.jsonl" "$OUT/logs/calibration_ledger.unfinished.$(date +%Y%m%d%H%M%S).jsonl"
+  harmonifl calibration "$@"
+}
+step 3-calibration calibration --out "$OUT" --seeds "$SEEDS"
+echo "== 4/5 experiments E1-E7, E9-E12, $SEEDS seed(s)"
+step 4-suite suite --out "$OUT" --seeds "$SEEDS" --no-faults --no-audits
 echo "== 5/5 shareable summary"
 step 5-share harmonifl share --run "$OUT"
 echo
