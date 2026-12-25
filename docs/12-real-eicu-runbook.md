@@ -18,6 +18,8 @@ The eICU demo (ODbL) has the same schema. Its stays are spread over many hospita
 bash scripts/run_local_eicu.sh /path/to/eicu-crd/2.0          # output: ~/harmonifl_private/eicu
 ```
 
+For a first look, put `SEEDS=1` in front: `SEEDS=1 bash scripts/run_local_eicu.sh ...`. Running it again without `SEEDS` keeps the finished harmonisation and redoes steps 3 to 5 with 5 seeds.
+
 The script refuses output folders inside the repository or in cloud-synced locations, checks the five input tables exist, then runs:
 
 0. `harmonifl preflight-eicu --eicu-dir DIR --out OUT`: before the long staging step, checks that each table has every column step 2 reads (it reads only the header line), that the disk holding OUT has 10 GiB free and that the machine has 8 GiB of memory. Both figures come from the [full-size rehearsal](#what-the-preflight-asks-for), which puts the run at eICU's size, extrapolated, at most about 6.4 GiB of disk and under 5 GiB of memory; to change them, set `MIN_FREE_GIB` or `MIN_MEMORY_GIB` before the command (`MIN_MEMORY_GIB=6 bash scripts/run_local_eicu.sh ...`). Its messages name only expected columns and sizes, never a value from the files.

@@ -51,9 +51,24 @@ Full tables: [results/calibration_study_synthetic.md](results/calibration_study_
 
 - **The raw private model badly understates risk.** +1.49 means the odds of death are about 4.4 times what it predicts.
 - **Clipping does it, not noise.** Turning the noise off leaves the same damage. A likely reason: deaths are rare and have the largest gradients, so clipping shrinks them most.
-- **One number per hospital repairs about 90% of it** (cost +0.065 → +0.007 at ε = 3), and it never leaves the hospital. Adding a slope does not help here.
+- **One number per hospital repairs about 90% of it here** (but see the ten further networks below; cost +0.065 → +0.007 at ε = 3), and it never leaves the hospital. Adding a slope does not help here.
 - **Ranking loss is small but permanent:** −0.004 AUROC at ε = 3, −0.014 at ε = 1.
 - **Joining still pays for small hospitals** at ε = 3: log loss −0.024 (−0.051 to −0.002) against their own models. The interval is wide and close to 0.
+
+### Ten more networks: size and clip norm
+
+One network is one draw, so E13 was repeated at ε = 3 on ten more ([results](results/calibration_size_and_clipping.md)).
+
+- **On-site repair works for larger hospitals (83% to 89% of the cost, 5 of 5 networks) and not reliably for small ones (−9% to 36%).**
+- **Raising the clip norm from 1 to 5 prevents most of the damage** instead of repairing it: raw cost +0.068 → +0.003 (larger) and +0.034 → +0.012 (small), with a similar AUROC cost.
+
+## Addition to the protocol, December 25, 2026, before any run on real eICU
+
+Hypotheses 1 to 5 stand as written and are tested at clip norm 1. The real-data run now also trains every private arm at clip norm 5, to test one more:
+
+6. **Prevention:** at ε = 3, the raw log-loss cost at clip norm 5 is less than half of that at clip norm 1.
+
+The clip norm was chosen on synthetic data only, so it costs no privacy. The ten networks suggest hypothesis 5 may well fail at clip norm 1; it stays as it is.
 
 ## Limits
 

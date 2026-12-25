@@ -33,7 +33,7 @@ from .ledger import Ledger
 from .metrics import calibration, calibration_in_the_large, summarize
 
 LOCAL, NO_DP, CLIP = "local-only", "federated, no DP", "federated, clipping only"
-LR_GRID = (0.1, *ex.DP_LR_GRID)  # clipped arms
+LR_GRID = (0.03, 0.1, *ex.DP_LR_GRID)  # clipped arms
 MODES = ("raw", "shared", "site", "site+slope")
 SLOPE_SD = 0.5        # prior on a hospital's slope: N(1, 0.5^2); on its intercept: N(0, 1)
 MIN_EVENTS = 5        # deaths and survivors a test split needs before its AUROC counts

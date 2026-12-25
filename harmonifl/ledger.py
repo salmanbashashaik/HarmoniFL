@@ -44,7 +44,9 @@ class Ledger:
             prev = e["hash"]
         return True
 
-    def privacy_statement(self) -> str:
+    def privacy_statement(self, shareable: bool = False) -> str:
+        """shareable=True leaves out what one hospital's own values can be read from: the range of noise
+        multipliers and the most steps (both follow from training-set sizes), and entries naming a hospital."""
         es = self.entries()
         lines = ["# Privacy statement (generated from the ledger)", "",
                  f"Ledger integrity: {'verified' if self.verify() else 'BROKEN - entries were modified'} "
@@ -67,9 +69,11 @@ class Ledger:
             else:
                 lines.append(
                     f"- `{m['artifact_id']}`: ({m['epsilon_max']:.2f}, {m['delta']:g})-DP per hospital; unit of "
-                    f"privacy: {m['unit_of_privacy']}; accountant: {m['accountant']}; noise multiplier "
-                    f"{m['sigma_min']:.2f}-{m['sigma_max']:.2f}; clipping C={m['max_grad_norm']}; "
-                    f"{m['steps_max']} steps max; private training runs: {m.get('tuning_runs', 1)}"
+                    f"privacy: {m['unit_of_privacy']}; accountant: {m['accountant']}; "
+                    + ("" if shareable else f"noise multiplier {m['sigma_min']:.2f}-{m['sigma_max']:.2f}; ")
+                    + f"clipping C={m['max_grad_norm']}; "
+                    + ("" if shareable else f"{m['steps_max']} steps max; ")
+                    + f"private training runs: {m.get('tuning_runs', 1)}"
                     + (f" (hyperparameters chosen on a {m['tuned_on']})" if "proxy" in m.get("tuned_on", "") else "")
                     + "."
                     + (f" Each private tuning run spent this budget, so by basic composition the total is at most "
@@ -85,11 +89,15 @@ class Ledger:
                       f"- {len(counts)} DP count releases (discrete Laplace, sensitivity 1, small cells suppressed); "
                       f"worst per-hospital total epsilon by basic composition: {max(per_node.values()):.2f}."]
         pols = [e for e in es if e["kind"] == "policy"]
-        if pols:
+        if pols and shareable:
+            lines += ["", f"Hospital policies in force: {len(pols)}."]
+        elif pols:
             lines += ["", "## Hospital policies in force",
                       *[f"- hospital {e['hospital']}: policy `{e['policy_hash'][:12]}`" for e in pols]]
         refused = [e for e in es if e["kind"] == "refusal"]
-        if refused:
+        if refused and shareable:
+            lines += ["", f"Requests refused by hospital policy: {len(refused)}."]
+        elif refused:
             lines += ["", "## Requests refused by hospital policy",
                       *[f"- hospital {e['hospital']} refused {e.get('request', 'a request')} "
                         f"({e['rule']}): {e['reason']}" for e in refused]]

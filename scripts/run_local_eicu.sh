@@ -2,6 +2,7 @@
 # Run HarmoniFL on credentialed eICU-CRD, ON YOUR OWN MACHINE, in your own terminal.
 #
 #   bash scripts/run_local_eicu.sh /path/to/eicu-crd/2.0 [private_out_dir]
+#   SEEDS=1 bash scripts/run_local_eicu.sh ...     # a first look; the default is 5 seeds
 #
 # Rules (PhysioNet credentialed DUA):
 #   - do not run this through an AI agent, remote shell or screen-sharing assistant;
@@ -9,6 +10,11 @@
 #   - the only file meant to leave your machine is <out>/shareable_summary.md.
 # Run it again after a failure: steps that already finished are skipped (docs/12).
 set -euo pipefail
+SEEDS="${SEEDS:-5}"
+case "$SEEDS" in
+  1|5) ;;
+  *) echo "SEEDS must be 1 or 5" >&2; exit 2 ;;
+esac
 
 EICU_DIR="${1:?usage: run_local_eicu.sh /path/to/eicu-crd/2.0 [private_out_dir]}"
 OUT="${2:-$HOME/harmonifl_private/eicu}"
@@ -67,10 +73,10 @@ step 1-crosssite harmonifl crosssite-check --eicu-dir "$EICU_DIR"
 ran=""
 echo "== 2/5 eICU -> per-hospital OMOP (staging takes a while: vitalPeriodic is large)"
 step 2-harmonize harmonifl harmonize-eicu --eicu-dir "$EICU_DIR" --out "$OUT" --min-stays 500
-echo "== 3/5 E13, the core study: what patient-level DP costs each hospital, and what it can repair on site; 5 seeds"
-step 3-calibration harmonifl calibration --out "$OUT" --seeds 5
-echo "== 4/5 experiments E1-E7, E9-E12 + audits, 5 seeds"
-step 4-suite suite --out "$OUT" --seeds 5 --no-faults
+echo "== 3/5 E13, the core study: what patient-level DP costs each hospital, and what it can repair on site; $SEEDS seed(s)"
+step 3-calibration harmonifl calibration --out "$OUT" --seeds "$SEEDS"
+echo "== 4/5 experiments E1-E7, E9-E12 + audits, $SEEDS seed(s)"
+step 4-suite suite --out "$OUT" --seeds "$SEEDS" --no-faults
 echo "== 5/5 shareable summary"
 step 5-share harmonifl share --run "$OUT"
 echo

@@ -15,6 +15,7 @@ import pathlib
 import duckdb
 
 from .experiments import paired_table, summary_table
+from .ledger import Ledger
 
 SMALL_CELL = 11
 
@@ -51,7 +52,7 @@ def shareable_summary(run_dir: str | pathlib.Path) -> str:
              f"- DQ gate: {len(out['dq']) - len(failed)} passed, {len(failed)} failed"
              + (f"; failing checks: {dict(failing_checks)}." if failed else "."),
              f"- DP feasibility count (network total, eps=0.1 per hospital, rounded): "
-             f"{'n/a' if total is None else round(total, -2):,}.", "",
+             f"{'n/a' if total is None else f'{round(total, -2):,}'}.", "",
              *summary_table(out["rows"])]
     paired = paired_table(out["rows"])
     if paired:
@@ -63,8 +64,8 @@ def shareable_summary(run_dir: str | pathlib.Path) -> str:
                   f"{a['one_run_dp_eps1']['eps_lower_bound']} at claimed eps "
                   f"{a['one_run_dp_eps1']['claimed_epsilon']:.2f}.",
                   f"- LiRA AUC: {a['lira_no_dp']['auc']:.3f} without DP, {a['lira_dp_eps3']['auc']:.3f} with eps=3."]
-    if (run_dir / "privacy_statement.md").exists():
-        lines += ["", (run_dir / "privacy_statement.md").read_text()]
+    if (run_dir / "ledger.jsonl").exists():  # not privacy_statement.md, whose ranges give single hospitals' sizes
+        lines += ["", Ledger(run_dir / "ledger.jsonl").privacy_statement(shareable=True)]
     if (run_dir / "calibration_study.md").exists():  # E13; calibration_hospitals_PRIVATE.json stays out
         lines += ["", (run_dir / "calibration_study.md").read_text()]
     text = "\n".join(lines) + "\n"

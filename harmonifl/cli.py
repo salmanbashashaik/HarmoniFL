@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None) -> None:
                               audits=not a.no_audits, faults=not a.no_faults, gate=not a.no_gate,
                               synthetic=not a.no_synthetic)
     elif a.cmd == "calibration":
-        calstudy.run(a.out, seeds=range(a.seeds))
+        calstudy.run(a.out, seeds=range(a.seeds), clip_norms=(1.0, 5.0))
         print(f"wrote {a.out}/calibration_study.md (aggregates only); calibration_hospitals_PRIVATE.json stays private")
     elif a.cmd == "harmonize-eicu":
         infos = build_network_from_eicu(a.eicu_dir, pathlib.Path(a.out) / "network", min_stays=a.min_stays)
