@@ -10,9 +10,9 @@ Dear Professor Chen,
 
 Thank you for approving our group in December. We would like your approval of our topic, and we have a question about research ethics.
 
-**Topic.** Hospitals can train a prediction model together without sharing patient records. Protecting each patient in the training data with differential privacy makes the model less accurate. We want to measure what that costs each hospital, and how much of it the hospital can repair on site. We look at two things: whether the predicted risks match what happens (calibration), and whether sicker patients get higher risks (ranking). The test case is death in hospital among intensive care patients.
+**Topic.** Hospitals can train a prediction model together without sharing patient records. We want to test how patient-level differential privacy changes prediction quality at each hospital and whether a local adjustment helps. We look at two things: whether the predicted risks match what happens (calibration), and whether sicker patients get higher risks (ranking). The test case is death in hospital among intensive care patients.
 
-**Data.** Everything runs on synthetic data today. The next step would be the eICU Collaborative Research Database, a de-identified dataset from US hospitals. Each of us would use our own approved PhysioNet access and run the analysis on our own computer.
+**Data.** Our training and evaluation results use synthetic data. We have also tested data conversion on the public eICU demo. The next step would be the eICU Collaborative Research Database, a de-identified dataset from US hospitals. Each of us would use our own approved PhysioNet access and run the analysis on our own computer.
 
 We have three questions:
 
@@ -20,12 +20,14 @@ We have three questions:
 2. In our discussion on December 15 we wrote down "synthetic vs federated vs model". We took it to mean comparing three ways to build the model: from shared synthetic data, by federated training, and from pooled data. Is that what you had in mind?
 3. Does an analysis of de-identified eICU data for a course project need research ethics review? If so, whom should we contact? Would the answer change if we publish the results later?
 
-If access or a review takes too long, we can finish the course project on synthetic data.
+Would a synthetic study be acceptable for the course if data access or ethics review takes longer than the term?
 
 Thank you,
 Krish Patel, Salman Basha Shaik and Hrutil Patel
 
 ## Decision log
+
+Professor Chen approved the group on 7 December 2026. The decisions below concern the study itself.
 
 | Decision | Status | Evidence needed |
 |---|---|---|
@@ -34,4 +36,4 @@ Krish Patel, Salman Basha Shaik and Hrutil Patel
 | Analysis of eICU data | Pending | Whether ethics review applies, and the data access conditions |
 | Publication | Pending | Confirmation of scope and any additional review |
 
-Continue synthetic development while these questions are open. Keep any correspondence and access paperwork private. Record only a non-sensitive summary here. AI assisted in drafting this request.
+Continue synthetic development while these questions are open. Keep any correspondence and access paperwork private. Record only a non-sensitive summary here. AI assisted in drafting and revising this request.
