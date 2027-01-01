@@ -159,7 +159,7 @@ harmonifl/            the package (adapters/, audit/, mappings/, and one module 
 tests/                124 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
-Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)
+Dockerfile, docker-compose.yml   node/coordinator containers (CI builds and runs them on synthetic data)
 pyproject.toml        dependencies and the `harmonifl` command
 ```
 
