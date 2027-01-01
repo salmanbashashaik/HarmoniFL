@@ -55,13 +55,15 @@ OMOP_TYPE_EHR = V.STANDARD["type_ehr"][0]
 def stay_times(patient: pd.DataFrame) -> pd.DataFrame:
     """Absolute admission/discharge times for each ICU stay (shared with the FHIR renderer).
 
-    Assumption (unverified for real eICU): a patient's hospital stays are chronological in
-    (discharge year, patienthealthsystemstayid). Stays are placed 120 days apart after a
-    per-patient shift, so readmissions never precede earlier admissions.
+    eICU gives only the discharge year, so the order of a patient's hospital stays within one
+    year is unknown. A stay that ended in death goes last in its year, because nobody is admitted
+    after dying; the others go by patienthealthsystemstayid, which need not be chronological.
+    Stays are placed 120 days apart after a per-patient shift.
     """
     hss = patient.patienthealthsystemstayid.astype(int)
     year_int = patient.hospitaldischargeyear.fillna(2014).astype(int)
-    rank = (year_int * 10**10 + hss).groupby(patient.uniquepid).rank(method="dense").astype(int) - 1
+    died = (patient.hospitaldischargestatus == "Expired").astype(int)
+    rank = ((year_int * 10 + died) * 10**10 + hss).groupby(patient.uniquepid).rank(method="dense").astype(int) - 1
     shift = patient.uniquepid.map(lambda u: int(hashlib.md5(str(u).encode()).hexdigest()[:6], 16) % 120) + 120 * rank
     hosp_admit = pd.to_datetime(year_int.astype(str) + "-01-01") + pd.to_timedelta(shift, unit="D")
     unit_admit = hosp_admit - pd.to_timedelta(patient.hospitaladmitoffset, unit="min")

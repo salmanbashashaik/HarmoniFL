@@ -61,7 +61,7 @@ Concept ids are local placeholders in the 2,000,000,000+ range until the real OH
 
 ## eICU → OMOP (`adapters/eicu.py`)
 
-- eICU stores times as minute offsets from ICU admission. The adapter anchors them to timestamps: each patient gets a fixed shift, and a patient's stays are spaced 120 days apart in chronological order (by discharge year, then hospital stay id).
+- eICU stores times as minute offsets from ICU admission. The adapter anchors them to timestamps: each patient gets a fixed shift, and a patient's stays are spaced 120 days apart by discharge year. eICU doesn't give the order within a year: a stay that ended in death goes last, and the others go by hospital stay id, which may not be their true order.
 - Lab units are normalised; if a lab has no unit, eICU's usual unit for that lab is assumed (`EICU_DEFAULT_LAB_UNITS`), and the share of assumed units is reported by the quality gate.
 - Vitals have implicit units in eICU, so a Fahrenheit site can only be caught by plausibility checks.
 
