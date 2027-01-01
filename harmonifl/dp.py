@@ -20,10 +20,13 @@ from opacus.optimizers import DPOptimizer
 from opacus.optimizers.optimizer import _check_processed_flag, _mark_as_processed
 
 
+TRAINING_DELTA = 1e-5
+
+
 @dataclass(frozen=True)
 class DPConfig:
     epsilon: float = 3.0           # target, per hospital, for the whole training run
-    delta: float = 1e-5
+    delta: float = TRAINING_DELTA
     max_grad_norm: float = 1.0
     noise_multiplier: float | None = None  # set to force sigma (e.g. 0.0 for the no-noise audit test)
 
@@ -51,8 +54,18 @@ def epsilon_spent(sigma: float, q: float, steps: int, delta: float) -> float:
         return 0.0
     if sigma == 0:
         return float("inf")
+    return composed_epsilon([(sigma, q, steps)], delta)
+
+
+def composed_epsilon(history: list[tuple[float, float, int]], delta: float) -> float:
+    """Compose actual mechanisms at a single delta, even if setups change sampling or noise."""
+    if not history:
+        return 0.0
     acc = RDPAccountant()
-    acc.history = [(sigma, q, steps)]
+    for sigma, q, steps in history:
+        if acc.history and acc.history[-1][:2] == (sigma, q):
+            steps += acc.history.pop()[2]
+        acc.history.append((sigma, q, steps))
     return float(acc.get_epsilon(delta))
 
 

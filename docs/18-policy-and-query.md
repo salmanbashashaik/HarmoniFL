@@ -26,7 +26,7 @@ One JSON file per hospital, `NETWORK/policies/<hospital_id>.json`:
 | `min_cell` | Smallest count that may be released | feasibility counts, query answers, a node's evaluation summary (test-set size and death rate) |
 | `count_epsilon_budget` | Total ε for count queries, across restarts (read back from the ledger) | feasibility counts, query answers |
 | `require_dp_training` | Refuse training runs without DP | training |
-| `max_training_epsilon` | Largest per-run ε accepted (`null` = any). It is checked against the target ε the coordinator sends, not against the δ, noise multiplier or number of training requests that set the noise ([docs/13](13-known-gaps.md#privacy-doc)) | training |
+| `max_training_epsilon` | Maximum cumulative ε for network training at this hospital across setups and restarts. A cap requires DP. A null cap leaves the total unrestricted. | training |
 | `min_secagg_k` | Smallest secure-aggregation group this hospital joins | training, and every secure sum on a node |
 | `min_age_band_years` | Narrowest age band a query answer may use | query answers |
 | `allowed_outputs` | Which kinds of release are allowed. A count by diagnosis needs both `counts` and `diagnosis_counts` | everything |
@@ -96,3 +96,22 @@ A diagnosis counts if it was recorded during the patient's first ICU stay. Each 
 ## Tests
 
 `tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, the warnings on combined counts, and fresh noise for every query answer and feasibility count. `tests/test_query_contract.py`: the last age band and the limit behind `too_detailed`. `tests/test_diagnosis_counts.py`: counts by diagnosis against counts taken from the source tables in another way, and who may refuse them.
+
+## Hospital training budget
+
+Run one hospital process per ledger. The node fixes δ at 1e-5, ignores incoming noise overrides and
+calibrates the noise multiplier for the proposed plan. Each update is checked against the hospital cap
+using Opacus RDP composition over the history of sampling rates, noise multipliers and step counts.
+The declared round count calibrates noise. The cumulative budget determines whether another update is allowed.
+
+The node rejects a setup without DP when policy requires it or sets a cap. A refused setup leaves the
+last valid configuration intact. The epsilon endpoint reports recorded DP spending even before a fresh
+setup after restart. A later nonprivate run cannot claim that bound.
+
+Before releasing the update, the node flushes its dp_training entry and calls fsync. A failed sync
+withholds the update. If the entry remains readable, the node counts it conservatively.
+An interrupted aggregation may therefore
+consume budget even if no global model is produced. Keep the same ledger and node identity across restarts.
+The accounting covers DP training updates recorded since installation. Older logs lack the required history.
+Do not treat this as a guarantee for earlier runs, nonprivate releases, counts or validation statistics.
+Ledger deletion, rollback and multiple processes writing the same ledger are outside this guarantee.

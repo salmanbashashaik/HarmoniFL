@@ -25,10 +25,12 @@ policy doesn't allow. Every release is written to the hospital's *own* ledger.
 """
 from __future__ import annotations
 
+import math
 import pathlib
 import secrets
+import sys
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 import duckdb
@@ -38,7 +40,7 @@ from fastapi import FastAPI, Header, HTTPException
 from . import cohort, dp as dpmod, dq, fl, query
 from .ledger import Ledger
 from .network import NodeInfo, load_registry
-from .policy import CountBudget, Policy, PolicyRefusal
+from .policy import CountBudget, Policy, PolicyRefusal, finite_number
 from .secagg import Client
 from .vocab import Vocabulary
 
@@ -46,9 +48,11 @@ API = "v1"
 
 
 def cfg_from_dict(d: dict) -> fl.FLConfig:
+    if not isinstance(d, dict):
+        raise TypeError("configuration must be an object")
     d = dict(d)
     dpd = d.pop("dp", None)
-    return fl.FLConfig(**d, dp=dpmod.DPConfig(**dpd) if dpd else None)
+    return fl.FLConfig(**d, dp=dpmod.DPConfig(**dpd) if dpd is not None else None)
 
 
 def cfg_to_dict(cfg: fl.FLConfig) -> dict:
@@ -60,6 +64,7 @@ class HospitalNode:
 
     def __init__(self, info: NodeInfo, policy: Policy | None = None, ledger_path: str | pathlib.Path | None = None):
         self._count_lock = threading.Lock()
+        self._training_lock = threading.RLock()
         self.info = info
         self.policy = policy or Policy(hospital_id=str(info.hospital_id))
         self.vocab = Vocabulary()
@@ -93,16 +98,73 @@ class HospitalNode:
         self.node.set_normalization(np.asarray(mean), np.asarray(std))
 
     def setup_training(self, cfg: dict) -> None:
-        self.cfg = cfg_from_dict(cfg)
-        fl._setup_dp([self.node], self.cfg)
+        with self._training_lock:
+            try:
+                plan = cfg_from_dict(cfg)
+            except (TypeError, ValueError) as exc:
+                raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid configuration") from exc
+            self.policy.check_training_budget(plan.dp.epsilon if plan.dp is not None else None)
+            if plan.dp is not None:
+                for value in (plan.rounds, plan.region_rounds, plan.local_epochs, plan.batch_size):
+                    if type(value) is not int or not 0 < value <= sys.maxsize:
+                        raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid step count")
+                if not finite_number(plan.dp.max_grad_norm) or plan.dp.max_grad_norm <= 0:
+                    raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid clipping norm")
+                plan.dp = replace(plan.dp, delta=dpmod.TRAINING_DELTA, noise_multiplier=None)
+            # Calibrate on a scratch object so a failed setup cannot partially replace a plan.
+            scratch = SimpleNamespace(n=self.node.n)
+            try:
+                fl._setup_dp([scratch], plan)
+            except (ValueError, ArithmeticError) as exc:
+                raise PolicyRefusal(self.policy.hospital_id, "training_plan", "cannot calibrate noise") from exc
+            self.node.sigma, self.node.steps = scratch.sigma, 0
+            self.cfg = plan
+
+    def _training_history(self):
+        if not self.ledger.verify():
+            raise PolicyRefusal(self.policy.hospital_id, "ledger", "training history failed verification")
+        return [(e["sigma"], e["q"], e["steps"]) for e in self.ledger.entries()
+                if e["kind"] == "dp_training" and e["node"] == self.id]
 
     def epsilon(self) -> float | None:
-        eps = fl._epsilons([self.node], self.cfg).get(self.id) if self.cfg else None
-        if eps is not None:
-            self.ledger.append("release", what="model updates (training finished)", epsilon=eps,
-                               delta=self.cfg.dp.delta, unit_of_privacy="patient (first ICU stay)",
-                               policy_hash=self.policy.digest)
-        return eps
+        with self._training_lock:
+            history = self._training_history()
+            if not history and (self.cfg is None or self.cfg.dp is None):
+                return None
+            return dpmod.composed_epsilon(history, dpmod.TRAINING_DELTA)
+
+    def _train(self, args: dict, group_size: int) -> np.ndarray:
+        # Serialize setup, projection, training and recording for this hospital process.
+        with self._training_lock:
+            cfg = self.cfg
+            if cfg is None:
+                raise HTTPException(409, "call /v1/train/setup first")
+            self.policy.check_training(cfg.dp.epsilon if cfg.dp else None, group_size)
+            weights = np.asarray(args["weights"], dtype=np.float64)
+            if cfg.dp is None:
+                seed = fl._seed(cfg.seed, args["round"], args["tau"], self.id)
+                updated = fl.local_train(self.node, weights, cfg, round_seed=seed)
+            else:
+                q = dpmod.sample_rate(self.node.n(), cfg.batch_size)
+                steps = cfg.local_epochs * dpmod.steps_per_epoch(self.node.n(), cfg.batch_size)
+                sigma = self.node.sigma
+                if not math.isfinite(sigma) or sigma <= 0:
+                    raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid noise")
+                history = self._training_history()
+                projected = dpmod.composed_epsilon(history + [(sigma, q, steps)], cfg.dp.delta)
+                self.policy.check_training_budget(projected)
+                # Training gradients and noise are cast to float32 by the local optimizer.
+                limits = np.finfo(np.float32)
+                if not limits.tiny <= cfg.dp.max_grad_norm * sigma <= limits.max:
+                    raise PolicyRefusal(self.policy.hospital_id, "training_plan", "unrepresentable noise scale")
+                before = self.node.steps
+                updated = fl.local_train(self.node, weights, cfg, round_seed=None)
+                # local_train counts every Poisson draw including empty batches.
+                if self.node.steps - before != steps:
+                    raise PolicyRefusal(self.policy.hospital_id, "training_plan", "unexpected step count")
+                self.ledger.append("dp_training", node=self.id, sigma=sigma, q=q, steps=steps,
+                                   epsilon=projected, delta=cfg.dp.delta, policy_hash=self.policy.digest)
+            return np.append((updated - weights) * self.node.n(), self.node.n())
 
     def evaluate(self, weights: list[float], model: str) -> dict:
         self.policy.check_output("stats")
@@ -171,17 +233,7 @@ class HospitalNode:
             return np.array([fl.bce(n.y["val"], fl.predict(args["model"], np.asarray(args["weights"]), n.X["val"]))
                              * n.n("val"), n.n("val")])
         if op == "train":
-            if self.cfg is None:
-                raise HTTPException(409, "call /v1/train/setup first")
-            eps = self.cfg.dp.epsilon if self.cfg.dp is not None else None
-            self.policy.check_training(eps, group_size)
-            w_g = np.asarray(args["weights"], dtype=np.float64)
-            if self.cfg.dp is None:  # seeded, so the networked model equals the simulator's
-                seed = fl._seed(self.cfg.seed, args["round"], args["tau"], self.id)
-            else:  # sampling and noise from the OS's cryptographic generator, not cfg.seed, which the coordinator chose
-                seed = None
-            w_i = fl.local_train(self.node, w_g, self.cfg, round_seed=seed)
-            return np.append((w_i - w_g) * self.node.n(), self.node.n())
+            return self._train(args, group_size)
         raise HTTPException(400, f"unknown operation {op!r}")
 
     def secagg_contribute(self, context: str, op: str, shares: dict[str, str], args: dict) -> list[int]:
@@ -270,13 +322,19 @@ def create_app(node: HospitalNode, token: str | None = None, *, study: str | Non
     @app.post(f"/{API}/train/setup")
     def setup(body: dict, authorization: str | None = Header(None)):
         auth(authorization)
-        node.setup_training(body["cfg"])
+        try:
+            node.setup_training(body.get("cfg"))
+        except PolicyRefusal as e:
+            refusal(e)
         return {"ok": True}
 
     @app.get(f"/{API}/train/epsilon")
     def epsilon(authorization: str | None = Header(None)):
         auth(authorization)
-        return {"epsilon": node.epsilon()}
+        try:
+            return {"epsilon": node.epsilon()}
+        except PolicyRefusal as e:
+            refusal(e)
 
     @app.post(f"/{API}/evaluate")
     def evaluate(body: dict, authorization: str | None = Header(None)):

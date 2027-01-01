@@ -31,3 +31,9 @@ Claude wrote the code, tests and documentation in pull requests #79 to #85 and i
 ## Handoff and calibration reports · 31 December 2026
 
 OpenAI Codex compared the synthetic evaluation receipt with the handoff code, reconstructed the expected output digest, calculated the model differences and drafted the documentation updates. It summarised existing E13 tables without rerunning the training experiments. It did not receive the original evaluation file or any credentialed patient data.
+
+## Hospital training budget · 1 January 2027
+
+OpenAI Codex assisted with the implementation, regression tests and documentation for issue #91.
+The local checks used synthetic fixtures and the Opacus RDP accountant with simulated training steps.
+No credentialed patient records were used.

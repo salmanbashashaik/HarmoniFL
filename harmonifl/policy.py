@@ -14,7 +14,7 @@ Policy v0 fields (all optional; defaults are the project's current hard-coded be
     min_cell                 int    smallest count that may be released (CMS rule: 11)
     count_epsilon_budget     float  total epsilon this hospital spends on count queries
     require_dp_training      bool   refuse training runs without differential privacy
-    max_training_epsilon     float  largest per-run epsilon accepted for training (null = any)
+    max_training_epsilon     float  network training budget across setups (null = no cap)
     min_secagg_k             int    smallest secure-aggregation group this hospital joins
     min_age_band_years       int    narrowest age band a query answer may use (1 = exact ages)
     allowed_outputs          list   kinds of release allowed: dq_summary, counts,
@@ -29,9 +29,15 @@ import hashlib
 import math
 import json
 import pathlib
+import sys
 from dataclasses import asdict, dataclass, field, fields
 
 OUTPUT_KINDS = ("dq_summary", "counts", "diagnosis_counts", "stats", "masked_updates", "model")
+
+
+def finite_number(value: object) -> bool:
+    """Compare before converting. math.isfinite can overflow on unbounded JSON integers."""
+    return type(value) in (int, float) and -sys.float_info.max <= value <= sys.float_info.max
 
 
 class PolicyRefusal(Exception):
@@ -65,7 +71,7 @@ class Policy:
             if type(value) is not int:
                 raise ValueError("Policy thresholds must be integers")
         for value in (self.count_epsilon_budget, self.max_training_epsilon):
-            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+            if value is not None and not finite_number(value):
                 raise ValueError("Policy budgets must be finite numbers")
         if self.count_epsilon_budget is None:
             raise ValueError("Missing count budget")
@@ -119,15 +125,21 @@ class Policy:
         if kind not in self.allowed_outputs:
             raise PolicyRefusal(self.hospital_id, "allowed_outputs", f"release of '{kind}' is not allowed")
 
-    def check_training(self, epsilon: float | None, group_size: int) -> None:
-        """epsilon: the run's per-hospital target (None = no DP); group_size: hospitals in its
-        secure-aggregation group (1 for local-only training)."""
-        self.check_output("masked_updates")
-        if self.require_dp_training and epsilon is None:
+    def check_training_budget(self, epsilon: float | None) -> None:
+        """Check either the declared target or a locally composed privacy bound."""
+        if epsilon is not None and (not finite_number(epsilon) or epsilon <= 0):
+            raise PolicyRefusal(self.hospital_id, "max_training_epsilon", "invalid training epsilon")
+        if (self.require_dp_training or self.max_training_epsilon is not None) and epsilon is None:
             raise PolicyRefusal(self.hospital_id, "require_dp_training", "training without differential privacy")
         if epsilon is not None and self.max_training_epsilon is not None and epsilon > self.max_training_epsilon:
             raise PolicyRefusal(self.hospital_id, "max_training_epsilon",
                                 f"epsilon {epsilon:g} > allowed {self.max_training_epsilon:g}")
+
+    def check_training(self, epsilon: float | None, group_size: int) -> None:
+        """epsilon: the run's per-hospital target (None = no DP); group_size: hospitals in its
+        secure-aggregation group (1 for local-only training)."""
+        self.check_output("masked_updates")
+        self.check_training_budget(epsilon)
         if group_size < self.min_secagg_k:
             raise PolicyRefusal(self.hospital_id, "min_secagg_k",
                                 f"aggregation group of {group_size} < required {self.min_secagg_k}")
@@ -156,7 +168,7 @@ class CountBudget:
         return cls(policy, spent)
 
     def spend(self, epsilon: float) -> None:
-        if type(epsilon) not in (int, float) or not math.isfinite(epsilon) or epsilon <= 0:
+        if not finite_number(epsilon) or epsilon <= 0:
             raise ValueError("Invalid epsilon")
         self.policy.check_output("counts")
         if self.spent + epsilon > self.policy.count_epsilon_budget + 1e-12:

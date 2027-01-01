@@ -151,9 +151,18 @@ def test_networked_federation_equals_in_process_simulator(network, frames, tmp_p
     cfg = fl.FLConfig(mode="hier", rounds=3, region_rounds=2, secagg="regional", min_k=3, dp=dp, lr=0.3)
     sim = fl.run([fl.Node(i, frames[i.hospital_id]) for i in network], cfg)
     ledger = Ledger(tmp_path / "coord.jsonl")
-    net = coordinator.run(_clients(network, tmp_path), cfg, ledger, log=lambda *_: None)
+    clients = _clients(network, tmp_path)
+    if dp is None:
+        # A previous DP charge must not label the current nonprivate model as private.
+        first = network[0].hospital_id
+        Ledger(tmp_path / f"h{first}.ledger.jsonl").append(
+            "dp_training", node=clients[0].get("/info")["node_id"], sigma=4.0, q=1.0, steps=1,
+            epsilon=1.0, delta=1e-5)
+        assert clients[0].get("/train/epsilon")["epsilon"] > 0
+    net = coordinator.run(clients, cfg, ledger, log=lambda *_: None)
     np.testing.assert_allclose(net.norm[0], sim.norm[0], rtol=1e-6)
     if dp is None:
+        assert net.epsilons == {}
         assert net.best_round == sim.best_round
         np.testing.assert_allclose(net.weights, sim.weights, atol=1e-6)
     else:  # the seed the coordinator chose no longer gives the nodes' noise
@@ -166,11 +175,11 @@ def test_networked_federation_equals_in_process_simulator(network, frames, tmp_p
     assert "Networked federation run" in coordinator.report(net)
 
 
-@pytest.mark.parametrize("dp, batch_size, fresh", [
-    (DPConfig(noise_multiplier=0.0), 32, True),        # no noise: only the Poisson sampling is random
-    (DPConfig(3.0), 10 ** 6, True),                     # one batch of every patient: only the noise is random
-    (DPConfig(noise_multiplier=0.0), 10 ** 6, False)])  # neither: the same update twice, so the test can tell
-def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_path, dp, batch_size, fresh):
+@pytest.mark.parametrize("dp, batch_size", [
+    (DPConfig(noise_multiplier=0.0), 32),  # node must override the zero multiplier
+    (DPConfig(3.0), 10 ** 6),                     # one batch of every patient: only the noise is random
+    (DPConfig(noise_multiplier=0.0), 10 ** 6)])  # even full-batch training must add noise
+def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_path, dp, batch_size):
     """Under DP a node seeds neither its Poisson sampling nor its noise from the run's seed, which the coordinator
     chose and could regenerate them from: the same training request twice gives different updates."""
     clients = {c.get("/info")["node_id"]: c for c in _clients(network[:3], tmp_path)}
@@ -180,7 +189,7 @@ def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_pat
         c.post("/train/setup", {"cfg": cfg_to_dict(fl.FLConfig(mode="flat", dp=dp, batch_size=batch_size))})
     args = {"weights": [0.0] * (f + 1), "round": 0, "tau": 0}
     first, second = (coordinator.secure_sum(clients, "train", "r0|t0|national", args) for _ in range(2))
-    assert (np.abs(first - second).max() > 1e-6) == fresh
+    assert np.abs(first - second).max() > 1e-6
 
 
 def test_node_dp_randomness_comes_only_from_the_os(network, tmp_path, monkeypatch):
@@ -480,3 +489,50 @@ def test_pki_signs_only_sound_requests_and_decides_what_each_certificate_may_do(
     cert = x509.load_pem_x509_certificate((out / f"{last}.pem").read_bytes())
     assert cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca is False
     assert list(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) == [ExtendedKeyUsageOID.SERVER_AUTH]
+
+
+@pytest.mark.parametrize("real_training", [False, True], ids=["counted", "optimizer"])
+def test_training_budget_across_http_setups(network, tmp_path, monkeypatch, real_training):
+    """Exercise real HTTP handlers and aggregate three synthetic nodes, counting optimizer calls."""
+    calls = []
+
+    original_train = fl.local_train
+
+    def one_step(node, weights, cfg, round_seed):
+        assert round_seed is None and node.sigma > 0 and cfg.dp.delta == 1e-5
+        calls.append(node.id)
+        if real_training:
+            return original_train(node, weights, cfg, round_seed)
+        node.steps += 1
+        return weights
+
+    monkeypatch.setattr(fl, "local_train", one_step)
+    sites = network[:3]
+    policies = {i.hospital_id: Policy(hospital_id=str(i.hospital_id), max_training_epsilon=3)
+                for i in sites}
+    clients = {c.get("/info")["node_id"]: c for c in _clients(sites, tmp_path, policies)}
+    cfg = fl.FLConfig(rounds=1, batch_size=10000, dp=DPConfig(3, delta=0.5, noise_multiplier=0))
+    f = len(fl.FEATURES)
+    args = {"weights": [0.0] * (f + 1)}
+    for c in clients.values():
+        c.post("/normalize", {"mean": [0.0] * f, "std": [1.0] * f})
+        c.post("/train/setup", {"cfg": cfg_to_dict(cfg)})
+    coordinator.secure_sum(clients, "train", "first", args)
+    for c in clients.values():
+        c.post("/train/setup", {"cfg": cfg_to_dict(cfg)})
+    with pytest.raises(coordinator.NodeRefused, match="max_training_epsilon"):
+        coordinator.secure_sum(clients, "train", "retry", args)
+    assert sorted(calls) == sorted(clients)
+    for i in sites:
+        ledger = Ledger(tmp_path / f"h{i.hospital_id}.ledger.jsonl")
+        charges = [e for e in ledger.entries() if e["kind"] == "dp_training"]
+        assert ledger.verify() and len(charges) == 1
+        assert 0 < charges[0]["epsilon"] <= 3
+        assert clients[charges[0]["node"]].get("/train/epsilon")["epsilon"] == charges[0]["epsilon"]
+    restarted = _clients(sites[:1], tmp_path, policies)[0]
+    spent = restarted.get("/train/epsilon")["epsilon"]
+    assert 0 < spent <= 3
+    for plan, rule in [({}, "require_dp_training"), ({"dp": {"epsilon": 10 ** 400}}, "max_training_epsilon")]:
+        with pytest.raises(coordinator.NodeRefused, match=rule):
+            restarted.post("/train/setup", {"cfg": plan})
+        assert restarted.get("/train/epsilon")["epsilon"] == spent
