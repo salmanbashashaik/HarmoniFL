@@ -12,7 +12,7 @@ Thank you for approving our group in December. We would like your approval of ou
 
 **Topic.** Hospitals can train a prediction model together without sharing patient records. We want to test how patient-level differential privacy changes prediction quality at each hospital and whether a local adjustment helps. We look at two things: whether the predicted risks match what happens (calibration), and whether sicker patients get higher risks (ranking). The test case is death in hospital among intensive care patients.
 
-**Data.** Our training and evaluation results use synthetic data. We have also tested data conversion on the public eICU demo. The next step would be the eICU Collaborative Research Database, a de-identified dataset from US hospitals. Each of us would use our own approved PhysioNet access and run the analysis on our own computer.
+**Data.** Our training and evaluation results use synthetic data. We have also tested data conversion on the public eICU demo. The next step would be the eICU Collaborative Research Database, a de-identified dataset from US hospitals. Salman has approved PhysioNet access and would run the analysis on his own computer. The rest of us would work with synthetic data and aggregate results only.
 
 We have three questions:
 

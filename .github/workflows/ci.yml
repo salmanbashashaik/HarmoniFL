@@ -9,5 +9,17 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
-      - run: python scripts/check_no_data.py || true  # informational on CI; the real guard is the pre-commit hook
+      - run: git ls-files -z | xargs -0 python scripts/check_no_data.py
       - run: pytest -q
+  containers:  # four hospitals and a coordinator, each in its own container, on synthetic data
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t harmonifl .
+      - run: |
+          mkdir -p runs
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/runs:/runs" harmonifl build-synthetic --out /runs/compose --small
+          python3 scripts/compose_demo.py
+      - run: HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build --exit-code-from coordinator
+      - run: ls -l runs/compose/run && test -n "$(ls runs/compose/run)"
