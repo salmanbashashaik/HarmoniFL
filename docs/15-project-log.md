@@ -112,3 +112,13 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 
 - Hrutil completed the [offline handoff](course/handoff.md#evaluation-on-31-december-2026) on CPU with zero fits. The reconstructed output matched the checksum on the terminal receipt. Independent hashing of the original file remains unconfirmed.
 - The [three-model comparison](course/report.md#three-laptop-handoff) separates ranking from probability error. The [main report draft](course/calibration-report.md) draws on the existing E13 synthetic results. The handoff adds no new patient sample to E13.
+
+## Step 15 · Loader fix, containers and gate report on 1 January 2027
+
+- Merged: #88 and #90 (handoff, report draft, team plan, source checks) and #89 (620 tests passed before the last small fix, then CI).
+- **eICU loader:** eICU gives only the discharge year, and hospital stay ids need not be in date order. A patient who died could therefore appear to be admitted again, which fails the hospital at the quality gate. A stay that ended in death now goes last in its year, and one admission keeps one date when its ICU rows disagree. The order of the other stays within a year remains unknown, so "first ICU stay" means the first by discharge year. Synthetic stay times are identical before and after.
+- **Containers (#8, closed):** CI builds the image and trains four synthetic hospitals with a coordinator, each in its own container, on one machine.
+- **Data guard:** CI ran the check on no files. It now checks every tracked file and fails the build.
+- **`harmonifl gate-report` (#25):** how many hospitals fail each quality check, with no training and no model results.
+- **Proposal:** five claims softened after an AI reference check, which left ten entries unchecked. The team still checks every entry by hand.
+- Hrutil has #27, #91, #16 and #17.
