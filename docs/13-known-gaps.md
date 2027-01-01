@@ -8,7 +8,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 |---|---|---|
 | ~~Everything runs as one program on one machine~~ | Fixed in v0.7: hospital nodes and a coordinator over HTTP ([docs/17](17-networked-federation.md)) | — |
 | Still synthetic data on one machine | Not yet across real machines or real hospitals | Run nodes on separate machines; real eICU (#22–#24) |
-| Container image not yet built | Dockerfile and compose file are untested | Build and run them (#8) |
+| ~~Container image not yet built~~ | Fixed: CI builds the image and runs four synthetic hospitals and a coordinator with Compose, on one machine over plain HTTP with tokens ([docs/17](17-networked-federation.md#containers)) | Not tested: separate machines, mutual TLS in containers, real data |
 | No steward console | Privacy officers can't approve studies or browse the ledger in a UI | #11 |
 | ~~No per-hospital policy file~~ | Fixed in v0.8 ([docs/18](18-policy-and-query.md)) | Consent and code-level generalisation are Topic 2 (#16) |
 | ~~Bearer tokens, not mTLS~~ | Fixed: mutual TLS with a local CA ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |

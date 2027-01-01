@@ -116,7 +116,9 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 
 ## Containers
 
-`Dockerfile` and `docker-compose.yml` (three hospitals + coordinator) are included but **have not been built yet**: the development environment has no Docker daemon. Building and running them is issue #8.
+The `containers` job in `.github/workflows/ci.yml` builds the `Dockerfile` image, makes a small synthetic network and runs `docker-compose.yml`: four hospitals and a coordinator, each in its own container, as a non-root user, with each hospital's database mounted read-only. The job fails unless the coordinator exits with 0 and writes its output.
+
+In the first run that passed (1 January 2027), all four hospitals passed the quality gate, trained for 10 rounds in flat mode with a target ε of 3, and were evaluated. This shows that the containers work, not how good the model is: the data are synthetic and small. All five containers ran on one CI machine over plain HTTP with bearer tokens. Separate machines, mutual TLS between containers and real data have not been tested in containers.
 
 ## Limits
 

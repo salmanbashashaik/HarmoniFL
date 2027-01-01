@@ -6,7 +6,7 @@ This integration applies the course work from [#69](https://github.com/salmanbas
 
 1. Review the [methods and limitations](report.md), especially Experiment E. Reproduce the runs with the [runbook](runbook.md).
 2. Compare this integration with dev. The issue PRs below and #69 overlap this work. Choose one merge path to avoid applying changes twice. The table records the original review bases.
-3. Verify acceptance criteria before closing issues. The six-node loopback trial exercised the native protocol. A live Flower dropout trial, Docker startup, external hospital deployment and clinical validation remain separate work.
+3. Verify acceptance criteria before closing issues. The six-node loopback trial exercised the native protocol. A live Flower dropout trial, external hospital deployment and clinical validation remain separate work.
 
 ## Evidence
 
@@ -26,7 +26,7 @@ This integration applies the course work from [#69](https://github.com/salmanbas
 | [#5](https://github.com/salmanbashashaik/HarmoniFL/issues/5) | [#42](https://github.com/salmanbashashaik/HarmoniFL/pull/42) | `feat/networked-federation` | Check ledger readiness and require the right hospital policy. |
 | [#6](https://github.com/salmanbashashaik/HarmoniFL/issues/6) | [#43](https://github.com/salmanbashashaik/HarmoniFL/pull/43) | `feat/networked-federation` | Measure HTTP payloads by round. Transport overhead is separate. |
 | [#7](https://github.com/salmanbashashaik/HarmoniFL/issues/7) | [#44](https://github.com/salmanbashashaik/HarmoniFL/pull/44) | `feat/networked-federation` | Check flat training parity with reversed client order alongside hierarchical tests. |
-| [#8](https://github.com/salmanbashashaik/HarmoniFL/issues/8) | [#46](https://github.com/salmanbashashaik/HarmoniFL/pull/46) | `feat/networked-federation` | Check the four-site Compose layout. Actual container startup remains untested. |
+| [#8](https://github.com/salmanbashashaik/HarmoniFL/issues/8) | [#46](https://github.com/salmanbashashaik/HarmoniFL/pull/46) | `feat/networked-federation` | Check the four-site Compose layout. CI now builds and runs it on synthetic data. |
 | [#9](https://github.com/salmanbashashaik/HarmoniFL/issues/9) | [#45](https://github.com/salmanbashashaik/HarmoniFL/pull/45) | `feat/networked-federation` | Require credentials on external binds. Plain HTTP lacks transport protection. |
 | [#10](https://github.com/salmanbashashaik/HarmoniFL/issues/10) | [#52](https://github.com/salmanbashashaik/HarmoniFL/pull/52) | `main` | Configure Flower SecAgg+ with redundancy. A live dropout trial remains open. |
 | [#11](https://github.com/salmanbashashaik/HarmoniFL/issues/11) | [#57](https://github.com/salmanbashashaik/HarmoniFL/pull/57) | `feat/policy` | Review and record decisions. Integration adds a loopback-only approval gate. |

@@ -25,9 +25,9 @@ Draft of Assignment 2 (group proposal), CS792/HLTH612, Winter 2027. Written with
 
 ## Problem and significance
 
-Privacy law (Ontario's PHIPA, HIPAA, GDPR), institutional risk and data-sharing agreements keep raw records inside each hospital. Federated learning avoids moving them, yet of 612 healthcare studies in a 2024 systematic review, only 5.2% (32) had a real-life application (Teo et al., 2024). Three problems matter here:
+Privacy law (Ontario's PHIPA, HIPAA, GDPR), institutional risk and data-sharing agreements make it hard to move raw records out of a hospital. Federated learning avoids moving them, yet of 612 healthcare studies in a 2024 systematic review, only 5.2% (32) had a real-life application (Teo et al., 2024). Three problems matter here:
 
-- **Federated learning alone is not private.** Model updates can reveal patient records (Hatamizadeh et al., 2023), and a released model can reveal who was in its training data (Carlini et al., 2022). DP training (DP-SGD; Abadi et al., 2016) limits both by clipping each patient's influence and adding noise.
+- **Federated learning alone is not private.** Model updates can reveal patient records (Hatamizadeh et al., 2023), and a released model can reveal who was in its training data (Carlini et al., 2022). DP training (DP-SGD; Abadi et al., 2016) limits both by clipping each training record's influence and adding noise. Here each patient is one record.
 - **The cost to calibration is rarely reported.** DP-SGD miscalibrates models, and clipping is a major cause (Zhang et al., 2022). Of the federated DP studies on hospital data that we checked, one reports pooled calibration (Nehzati, 2026), and none reports it per hospital or compares it with and without DP.
 - **Hospitals record the same thing differently.** Lab names and units vary, and some sites miss deaths outside the ICU. These errors must be caught inside each hospital, because secure aggregation hides individual updates.
 
@@ -41,9 +41,9 @@ The AI assistant checked these against the papers in December 2026, except two: 
 | --- | --- | --- | --- |
 | Pfohl et al. 2019 | 31 eICU hospitals | DP; the unit is one record | Not reported |
 | Kerkouche et al. 2021 | 314 Premier hospitals | DP; the unit is one record; ε = 1, 2, 4 | Not reported |
-| Vatani and Ebrahimi Atani 2025 (preprint) | eICU hospitals in five regional groups | Secure aggregation and noise; no ε or δ reported | Not reported |
+| Vatani and Ebrahimi Atani 2025 (preprint) | eICU hospitals in five groups, one of unknown region | Homomorphic encryption and DP noise; no ε or δ reported | Not reported |
 | Tertulino et al. 2026 (preprint) | 49 eICU hospitals | None | Before and after one shared recalibration |
-| Zhang et al. 2022 | Not federated, not clinical | DP | Shows the damage, and that recalibration helps |
+| Zhang et al. 2022 | Not federated, not clinical | DP | Shows the damage, and that DP versions of recalibration reduce it |
 | Bu et al. 2023 | Not federated, not clinical | DP | A larger clip norm gives much better calibration at the same privacy |
 | Nehzati 2026 | 47 US institutions, readmission | DP; ε = 1; the unit is not stated | Pooled Brier and ECE only; not per site, not with against without DP |
 | Maddock et al. 2025 (preprint) | Federated, not on hospital data | User-level DP | Federated calibration methods |
@@ -150,7 +150,7 @@ Regions with fewer than three hospitals are merged before secure aggregation. Ea
 - Only aggregate summaries leave that machine. Small cells are suppressed, and every hospital average in E13 rests on at least 4 hospitals. Per-hospital values are never shared.
 - A pre-commit hook blocks data files from the repository.
 
-**Governance and ethics.** Following PHIPA, the custodian keeps personal health information and only protected aggregates leave. In line with EDPB Opinion 28/2024, we treat updates and weights as personal information unless DP and attack evidence support anonymity. We use only de-identified data under the PhysioNet agreement, make no re-identification attempts, and publish code and synthetic data only. We will ask the instructors whether research-ethics review is needed.
+**Governance and ethics.** Following PHIPA, the custodian keeps personal health information and only protected aggregates leave. EDPB Opinion 28/2024 says whether an AI model is anonymous must be judged case by case. We extend that to updates: we treat updates and weights as personal information unless DP and attack evidence support anonymity. We use only de-identified data under the PhysioNet agreement, make no re-identification attempts, and publish code and synthetic data only. We will ask the instructors whether research-ethics review is needed.
 
 ## Evaluation plan
 

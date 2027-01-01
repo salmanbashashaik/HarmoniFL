@@ -45,16 +45,32 @@ C checks the parent digest, run identifier, packet types, feature order, dimensi
 
 ## Evidence to keep
 
-Record the following when the team performs the physical rehearsal. Keep machine names, hardware serial numbers and personal paths out of Git.
+The table records the team’s offline rehearsal. The dates and laptops come from operator reports. Keep machine names, hardware serial numbers and personal paths out of Git.
 
 | Evidence | A | B | C |
 |---|---|---|---|
-| Operator-confirmed separate laptop and date | Salman's MacBook, 27 December 2026 | Pending | Pending |
-| Git revision, printed run ID, device | `263458f`, `dcb57dc6b11f4b7aa7de52c38c7cda04`, CPU | Pending | Pending |
+| Reported laptop and date | Salman's MacBook, 27 December 2026 | Krish's laptop, 29 December 2026 | Hrutil's laptop, 31 December 2026 |
+| Git revision, printed run ID, device | `263458f`, `dcb57dc6b11f4b7aa7de52c38c7cda04`, CPU | same revision and run ID, CUDA | same revision and run ID, CPU |
 | Expected local fits | 6 | 3 | 0 |
-| File and digest to check | first.json `3c9d3b9185c6dc0d798274d20ae93d757db6ac82fdb83c24e7c8b70158ff52fd` | second.json | scores.json |
+| File and digest to check | first.json `3c9d3b9185c6dc0d798274d20ae93d757db6ac82fdb83c24e7c8b70158ff52fd` | second.json `d923c5f716712fabf564c9d0e89f8ef9a4f3d78dfb9902d2d2999e685926eb46` | scores.json `45d58a314409a7f186922f577ff824199c38692f1cb133c37202f1186fa87ff6` |
+
+B's laptop, revision and three fits are as Krish reported them. The received `second.json` was checked on 29 December: its digest matches the one he sent, and it names A's digest and run ID.
 
 Verify that all three receipts have the same run ID. In `scores.json`, compare `first_sha` and `second_sha` with the original senders' digests. Record each operator's confirmation separately. If anything differs, stop and check that the files came from the same run. Use a new directory to retry. Mere possession of a packet or a passing local test does not establish three-machine execution.
+
+## Evaluation on 31 December 2026
+
+Hrutil’s terminal receipt records `evaluate`, `cpu` and `fits = 0` on the same run as A and B. The [evaluator at the recorded revision](https://github.com/salmanbashashaik/HarmoniFL/blob/263458fed474a9c3dd927c334b0813555ff64807/harmonifl/handoff.py) checks both packet digests and requires B to name A as its parent. It scored all three checkpoints on synthetic site 5. See the [results and interpretation](report.md#three-laptop-handoff).
+
+**Receipt check.** We rebuilt the expected output in memory from the full-precision scores in the receipt, the run ID, the two input digests and the evaluator’s fixed fields (`source="synthetic"`, `held_out=5`, `training_updates=0`). Sorting JSON keys, appending one newline and encoding as UTF-8 reproduced the SHA-256 above. This checks consistency with the receipt. The original output file was unavailable for independent hashing. The digest alone cannot identify a laptop.
+
+To check a retained copy of the original file without altering it, run this from the repository root on the evaluation laptop.
+
+```sh
+python -c "import hashlib, pathlib; print(hashlib.sha256(pathlib.Path('runs/site-c/scores.json').read_bytes()).hexdigest())"
+```
+
+Compare the printed value with column C. Keep the original file and local ledger outside Git.
 
 ## Local smoke test on 27 December 2026
 
@@ -68,9 +84,21 @@ Three independent CPU processes ran on **one computer**. The sites used distinct
 
 The continued model had the lowest squared probability error and ranked patients better than the six-epoch control. The three-epoch checkpoint ranked patients best. This one fixture cannot establish a general improvement. Testing on additional independent networks, with matched optimization budgets and reversed orders, is a separate research step. The trial does not establish clinical validity.
 
+## Step C on A's and B's real files, 31 December 2026
+
+Claude ran this step for Salman while Hrutil was away. It used A's original `first.json` from Salman's MacBook and B's `second.json` from Krish's laptop, on a Linux cloud machine: a separate user account that couldn't open the other roles' folders, with its own clone at `263458f`. Both digests matched the senders', and the run made no training updates.
+
+| Frozen model | AUROC ↑ | Brier score ↓ |
+|---|---:|---:|
+| A for three epochs | 0.8421 | 0.1905 |
+| A for six epochs | 0.7824 | 0.1453 |
+| A for three, then B for three | 0.8160 | 0.0747 |
+
+The cloud output had SHA-256 `2332fc242de1614e5903ba56ad5fda96384cb72edb53f75c3b111b8eea7ce09f`. The laptop run in [column C](#evidence-to-keep) produced a different digest. The six published scores agree to four decimal places. Rounded values cannot establish byte equality or explain the difference. Check each file against its own receipt. Both evaluations reused the same synthetic test site and checkpoints, so they do not provide independent evidence about performance.
+
 ## Isolated three-account run on 29 December 2026
 
-All three roles ran on **one Linux cloud machine**, started by one operator (Claude, for Salman). This is a stand-in while B's file is pending. It is not Krish's or Hrutil's step, and it doesn't fill the table above. It also doesn't use A's file from the table: that file is on Salman's MacBook, which was offline.
+All three roles ran on **one Linux cloud machine**, started by one operator (Claude, for Salman). This was a stand-in, run before B's file arrived. It is not Krish's or Hrutil's step, and it doesn't fill the table above. It also doesn't use A's file from the table: that file is on Salman's MacBook, which was offline.
 
 Each role had its own user account, its own clone from GitHub at `263458f` and its own Python 3.12 environment. A couldn't open B's or C's home folder, and C couldn't open A's or B's. Only the packets were copied across: `first.json` to B and C, `second.json` to C.
 

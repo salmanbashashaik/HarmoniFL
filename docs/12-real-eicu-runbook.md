@@ -8,6 +8,8 @@
 - **Keep outputs out of git and out of cloud-synced folders** (iCloud, Dropbox, Google Drive, OneDrive, Desktop, Documents).
 - **Only `shareable_summary.md` may leave your machine.** If something crashes, reproduce it on the open eICU demo or the synthetic fixture before asking for help, because tracebacks can contain data values.
 
+`harmonifl gate-report --out OUT` after step 2 writes `gate_report.md`: how many hospitals fail each quality check, with no training and no model results. Whether the team may share it is still to be decided (#25).
+
 ## Validate on the open eICU demo first
 
 The eICU demo (ODbL) has the same schema. Its stays are spread over many hospital ids, so use `--min-stays 1` and treat it as a schema check, not an experiment.

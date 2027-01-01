@@ -1,6 +1,6 @@
 # HarmoniFL technical report
 
-> This covers the project's second study, hospital training order. The main question is in [docs/21](../21-calibration-study.md).
+> This covers the project's second study, hospital training order. See the [main report on privacy and calibration](calibration-report.md) for the separate E13 study.
 
 **Can training order change the performance of an ICU model at a new hospital?**
 
@@ -144,6 +144,20 @@ We then used network seeds 6–15, retaining the same generator, training settin
 | Networks with a smaller average gap | 2/3 | 8/10 |
 
 In the replication, forward log loss fell from 0.3427 to 0.3172 on average and reverse loss from 0.3526 to 0.3249. The gap widened on seeds 6 (0.01706 to 0.01952) and 13 (0.01689 to 0.01931). A hospital should compare both predictions on independent local patients before accepting an adjustment. This exercise tests repeatability within one simulator. It does not establish transportability to real hospitals.
+
+## Three-laptop handoff
+
+On 31 December 2026 the team completed a manual transfer of a logistic regression model between synthetic hospitals. Salman trained at A and saved a three-epoch checkpoint and a six-epoch control. Krish started from the earlier checkpoint and trained for three epochs at B. Hrutil scored all three frozen models on the same eligible patients at C. A supplied the feature scaling. C contributed no training updates or scaling estimates.
+
+| Training path | Receipt key | AUROC ↑ | Brier score ↓ |
+|---|---|---:|---:|
+| A for 3 epochs | `first` | **0.8421** | 0.1905 |
+| A for 6 epochs | `first_longer` | 0.7824 | 0.1453 |
+| A for 3 epochs, then B for 3 | `continued` | 0.8160 | **0.0747** |
+
+**What changed when B took the last three epochs?** Compared with six epochs at A, AUROC rose by 0.0336 and the Brier score fell by 0.0706 (48.6% relative to A’s six-epoch score). We calculated differences before rounding. Against A’s three-epoch checkpoint, AUROC fell by 0.0261. The first checkpoint ranked outcomes best. The continued model had the lowest mean squared probability error. Brier score alone cannot isolate calibration.
+
+**What did this test establish?** The [receipt and input checks](handoff.md#evaluation-on-31-december-2026) support successful transfer and evaluation. The earlier single-computer test and a [separate cloud evaluation](handoff.md#step-c-on-as-and-bs-real-files-31-december-2026) produced the same scores to four decimals. The cloud and laptop files have different digests. It counts as one test population. Equal epoch totals can involve different numbers of updates, and this run only tried A followed by B. It cannot establish that adding a hospital generally helps. The operators transferred unprotected weights manually. This run used neither federated averaging nor differential privacy.
 
 ## Network demonstration
 
