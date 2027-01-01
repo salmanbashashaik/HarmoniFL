@@ -55,6 +55,9 @@ def main(argv: list[str] | None = None) -> None:
     pf.add_argument("--min-memory-gib", type=float, default=8, help="from docs/12's full-size rehearsal")
     sh = sub.add_parser("share", help="write RUN/shareable_summary.md: aggregates only, small cells suppressed")
     sh.add_argument("--run", required=True)
+    gr = sub.add_parser("gate-report", help="write OUT/gate_report.md: how many hospitals fail each quality check, "
+                                            "no model results; reads OUT/network")
+    gr.add_argument("--out", required=True)
     x = sub.add_parser("crosssite-check", help="count patients with stays at >1 hospital (one aggregate number)")
     x.add_argument("--eicu-dir", required=True)
     fg = sub.add_parser("figures", help="redraw RUN/figures/*.svg from RUN/results.json")
@@ -178,6 +181,11 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "share":
         share.shareable_summary(a.run)
         print(f"wrote {a.run}/shareable_summary.md")
+    elif a.cmd == "gate-report":
+        from .gate_report import gate_report
+
+        gate_report(a.out)
+        print(f"wrote {a.out}/gate_report.md")
     elif a.cmd == "figures":
         import json
 
