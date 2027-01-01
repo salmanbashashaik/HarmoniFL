@@ -1,0 +1,24 @@
+% Schematic of the E13 simulation. Units in points.
+\begin{tikzpicture}[x=1pt,y=1pt,>=Stealth,font=\small,
+    stage/.style={draw=ink!65,rounded corners=2pt,fill=ink!4,align=center,minimum height=30pt,
+       text width=98pt,inner sep=3pt},
+    conn/.style={->,line width=.75pt,draw=ink},
+    lbl/.style={font=\footnotesize,align=center,fill=white,inner sep=1pt}]
+  \fill[tealblue!5,rounded corners=4pt] (0,0) rectangle (238,144);
+  \draw[tealblue!75,rounded corners=4pt] (0,0) rectangle (238,144);
+  \node[anchor=west,text=tealblue,font=\bfseries\small] at (7,132) {Inside each simulated hospital};
+  \node[stage,fill=white] (src) at (62,101) {Common schema\\and quality checks};
+  \node[stage,fill=white] (fit) at (176,101) {Local training\\on first ICU stays};
+  \node[stage,fill=white] (adj) at (176,30) {Validation split\\fit site intercept};
+  \node[stage,fill=white] (ev) at (62,30) {Test split\\compare predictions};
+  \node[stage] (region) at (328,101) {Regional\\aggregation};
+  \node[stage] (global) at (328,30) {Global\\model};
+  \draw[conn] (src)--(fit);
+  \draw[conn] (fit)--(region) node[midway,above=3pt,font=\footnotesize]{updates};
+  \draw[conn] (region)--(global);
+  \draw[conn] (global)--(adj) node[midway,below=3pt,font=\footnotesize]{weights};
+  \draw[conn] (adj)--(ev);
+  \draw[conn] (300,45) -- (300,64) -| (211,86);
+  \node[lbl] at (266,64) {next round};
+  \draw[conn] (src)--(ev) node[midway,align=center,fill=tealblue!5,font=\footnotesize]{held-out\\outcomes};
+\end{tikzpicture}

@@ -1,0 +1,22 @@
+% Point and 95 percent paired interval. Axis values below are in thousandths.
+\begin{tikzpicture}[x=2.46pt,y=1pt,font=\small]
+  \foreach \x/\labelx in {0/0,20/0.02,40/0.04,60/0.06,80/0.08,100/0.10}{
+    \draw[gray!35] (\x,6)--(\x,89);
+    \node[below] at (\x,7) {\labelx};
+  }
+  \node[anchor=east] at (-2,73) {Clipping only};
+  \node[anchor=east] at (-2,53) {$\varepsilon=8$};
+  \node[anchor=east] at (-2,33) {$\varepsilon=3$};
+  \node[anchor=east] at (-2,13) {$\varepsilon=1$};
+  \foreach \y/\m/\lo/\hi/\n/\l/\h in \PairedRows{
+    \draw[ink,line width=1pt] (\lo,\y+3)--(\hi,\y+3);
+    \fill[ink] (\m,\y+3) circle (2.5pt);
+    \draw[tealblue,line width=1pt] (\l,\y-3)--(\h,\y-3);
+    \fill[tealblue] (\n,\y-3) ++(-1,-2.5) rectangle ++(2,5);
+  }
+  \fill[ink] (12,100) circle(2.5pt);
+  \node[anchor=west] at (13,100) {Raw predictions};
+  \fill[tealblue] (54,100) ++(-1,-2.5) rectangle ++(2,5);
+  \node[anchor=west] at (55,100) {Site intercept};
+  \node at (50,-16) {Excess test log loss relative to the federated reference};
+\end{tikzpicture}

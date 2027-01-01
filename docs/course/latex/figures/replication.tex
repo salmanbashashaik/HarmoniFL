@@ -1,0 +1,20 @@
+% One point per network. Coordinates come from results/numbers.tex.
+\begin{tikzpicture}[x=2.34pt,y=1pt,font=\small]
+ \foreach \x in {-10,0,20,40,60,80,100}{
+   \draw[gray!32] (\x,9)--(\x,131);
+   \node[below] at (\x,8) {$\x$};
+ }
+ \draw[ink!70,thick] (0,9)--(0,131);
+ \node[anchor=east,align=right] at (-13,108) {\textbf{Larger hospitals}\\500--3,000 stays};
+ \node[anchor=east,align=right] at (-13,43) {\textbf{Smaller hospitals}\\150--900 stays};
+ \draw[gray!40] (-10,75)--(100,75);
+ \foreach \x [count=\i] in \LargeShares{
+   \fill[tealblue] (\x,{138-10*\i}) circle (2.7pt);
+   \node[anchor=west,text=tealblue,fill=white,inner sep=1pt,xshift=1.8pt,font=\footnotesize] at (\x+1,{138-10*\i}) {$\x$};
+ }
+ \foreach \x [count=\i] in \SmallShares{
+   \fill[rust] (\x,{73-10*\i}) ++(-1.1,-2.5) rectangle ++(2.2,5);
+   \node[anchor=west,text=rust,fill=white,inner sep=1pt,xshift=1.8pt,font=\footnotesize] at (\x+1,{73-10*\i}) {$\x$};
+ }
+ \node at (45,-17) {Share of the log-loss gap closed by a site intercept (\%)};
+\end{tikzpicture}

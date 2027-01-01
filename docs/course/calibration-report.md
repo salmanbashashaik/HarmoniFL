@@ -2,6 +2,8 @@
 
 CS 792 / HLTH 612 · Winter 2027 · Main study E13 · Working draft, 31 December 2026
 
+[Edit and build the LaTeX report on macOS or Windows](latex/README.md)
+
 **A local correction closed about 89% of the average log-loss gap on the first synthetic network.** Across five further networks of smaller hospitals, the same approach closed between −9% and 36%. That variability matters for a hospital deciding whether it can rely on a simple adjustment after training.
 
 This report uses the project's existing synthetic results. The [training-order study and laptop handoff](report.md) address separate questions. No credentialed eICU outcomes enter the estimates below.
