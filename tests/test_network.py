@@ -166,11 +166,11 @@ def test_networked_federation_equals_in_process_simulator(network, frames, tmp_p
     assert "Networked federation run" in coordinator.report(net)
 
 
-@pytest.mark.parametrize("dp, batch_size, fresh", [
-    (DPConfig(noise_multiplier=0.0), 32, True),        # no noise: only the Poisson sampling is random
-    (DPConfig(3.0), 10 ** 6, True),                     # one batch of every patient: only the noise is random
-    (DPConfig(noise_multiplier=0.0), 10 ** 6, False)])  # neither: the same update twice, so the test can tell
-def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_path, dp, batch_size, fresh):
+@pytest.mark.parametrize("dp, batch_size", [
+    (DPConfig(noise_multiplier=0.0), 32),  # node must override the zero multiplier
+    (DPConfig(3.0), 10 ** 6),                     # one batch of every patient: only the noise is random
+    (DPConfig(noise_multiplier=0.0), 10 ** 6)])  # even full-batch training must add noise
+def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_path, dp, batch_size):
     """Under DP a node seeds neither its Poisson sampling nor its noise from the run's seed, which the coordinator
     chose and could regenerate them from: the same training request twice gives different updates."""
     clients = {c.get("/info")["node_id"]: c for c in _clients(network[:3], tmp_path)}
@@ -180,7 +180,7 @@ def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_pat
         c.post("/train/setup", {"cfg": cfg_to_dict(fl.FLConfig(mode="flat", dp=dp, batch_size=batch_size))})
     args = {"weights": [0.0] * (f + 1), "round": 0, "tau": 0}
     first, second = (coordinator.secure_sum(clients, "train", "r0|t0|national", args) for _ in range(2))
-    assert (np.abs(first - second).max() > 1e-6) == fresh
+    assert np.abs(first - second).max() > 1e-6
 
 
 def test_node_dp_randomness_comes_only_from_the_os(network, tmp_path, monkeypatch):
@@ -480,3 +480,43 @@ def test_pki_signs_only_sound_requests_and_decides_what_each_certificate_may_do(
     cert = x509.load_pem_x509_certificate((out / f"{last}.pem").read_bytes())
     assert cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca is False
     assert list(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) == [ExtendedKeyUsageOID.SERVER_AUTH]
+
+
+@pytest.mark.parametrize("real_training", [False, True], ids=["counted", "optimizer"])
+def test_training_budget_across_http_setups(network, tmp_path, monkeypatch, real_training):
+    """Exercise real HTTP handlers and aggregate three synthetic nodes, counting optimizer calls."""
+    calls = []
+
+    original_train = fl.local_train
+
+    def one_step(node, weights, cfg, round_seed):
+        assert round_seed is None and node.sigma > 0 and cfg.dp.delta == 1e-5
+        calls.append(node.id)
+        if real_training:
+            return original_train(node, weights, cfg, round_seed)
+        node.steps += 1
+        return weights
+
+    monkeypatch.setattr(fl, "local_train", one_step)
+    sites = network[:3]
+    policies = {i.hospital_id: Policy(hospital_id=str(i.hospital_id), max_training_epsilon=3)
+                for i in sites}
+    clients = {c.get("/info")["node_id"]: c for c in _clients(sites, tmp_path, policies)}
+    cfg = fl.FLConfig(rounds=1, batch_size=10000, dp=DPConfig(3, delta=0.5, noise_multiplier=0))
+    f = len(fl.FEATURES)
+    args = {"weights": [0.0] * (f + 1)}
+    for c in clients.values():
+        c.post("/normalize", {"mean": [0.0] * f, "std": [1.0] * f})
+        c.post("/train/setup", {"cfg": cfg_to_dict(cfg)})
+    coordinator.secure_sum(clients, "train", "first", args)
+    for c in clients.values():
+        c.post("/train/setup", {"cfg": cfg_to_dict(cfg)})
+    with pytest.raises(coordinator.NodeRefused, match="max_training_epsilon"):
+        coordinator.secure_sum(clients, "train", "retry", args)
+    assert sorted(calls) == sorted(clients)
+    for i in sites:
+        ledger = Ledger(tmp_path / f"h{i.hospital_id}.ledger.jsonl")
+        charges = [e for e in ledger.entries() if e["kind"] == "dp_training"]
+        assert ledger.verify() and len(charges) == 1
+        assert 0 < charges[0]["epsilon"] <= 3
+        assert clients[charges[0]["node"]].get("/train/epsilon")["epsilon"] == charges[0]["epsilon"]

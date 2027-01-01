@@ -11,6 +11,7 @@ from collections import Counter
 import hashlib
 import json
 import pathlib
+import threading
 import time
 
 
@@ -29,6 +30,7 @@ def count_node(node) -> str:
 
 class Ledger:
     def __init__(self, path: str | pathlib.Path, *, read_only: bool = False):
+        self._lock = threading.RLock()
         self.path = pathlib.Path(path)
         self.read_only = read_only
         if not read_only:
@@ -36,18 +38,21 @@ class Ledger:
             self.path.touch()
 
     def entries(self) -> list[dict]:
-        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+        with self._lock:
+            return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
 
     def append(self, kind: str, **fields) -> dict:
-        if self.read_only:
-            raise PermissionError("Cannot append to a read-only ledger")
-        prev = self.entries()
-        entry = {"seq": len(prev), "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, **fields,
-                 "prev_hash": prev[-1]["hash"] if prev else "genesis"}
-        entry["hash"] = _digest(entry)
-        with open(self.path, "a") as f:
-            f.write(json.dumps(entry, default=str) + "\n")
-        return entry
+        # The node also appends count, policy and refusal entries from other HTTP threads.
+        with self._lock:
+            if self.read_only:
+                raise PermissionError("Cannot append to a read-only ledger")
+            prev = self.entries()
+            entry = {"seq": len(prev), "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, **fields,
+                     "prev_hash": prev[-1]["hash"] if prev else "genesis"}
+            entry["hash"] = _digest(entry)
+            with open(self.path, "a") as f:
+                f.write(json.dumps(entry, default=str) + "\n")
+            return entry
 
     def verify(self) -> bool:
         prev = "genesis"
@@ -129,6 +134,13 @@ class Ledger:
                       f"- {len(releases)} synthetic releases. Maximum cumulative epsilon within one site "
                       f"is {max(totals.values()):.4g}. Maximum cumulative delta within one site "
                       f"is {max(deltas.values()):.4g}. Cross-site overlap and evaluation excluded."]
+        # Each charge already includes earlier updates. Never add cumulative bounds.
+        latest = {e["node"]: e for e in es if e["kind"] == "dp_training"}
+        if latest:
+            lines += ["", "## Network training",
+                      f"- Maximum cumulative training epsilon per hospital: "
+                      f"{max(e['epsilon'] for e in latest.values()):.4g} "
+                      f"at delta {max(e['delta'] for e in latest.values()):g}."]
         events = [e for e in es if e["kind"] == "release"]
         if events:
             lines += ["", "## Node releases"]

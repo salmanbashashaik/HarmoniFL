@@ -35,6 +35,7 @@ import torch
 from torch.nn.utils import parameters_to_vector
 
 from . import fl, pki
+from .dp import TRAINING_DELTA
 from .ledger import Ledger
 from .network import NodeInfo
 from .node_service import API, cfg_to_dict
@@ -270,7 +271,7 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
         ledger.append("model_release", artifact_id=f"network {cfg.mode} seed{cfg.seed}", mode=cfg.mode,
                       aggregation="secure aggregation over HTTP", hospitals=len(ids), dropped=run_.dropped,
                       epsilon_max=max(run_.epsilons.values()) if run_.epsilons else None,
-                      delta=cfg.dp.delta if cfg.dp else None, unit_of_privacy="patient (first ICU stay)",
+                      delta=TRAINING_DELTA if cfg.dp else None, unit_of_privacy="patient (first ICU stay)",
                       accountant="RDP (Opacus)", sigma_min=None, sigma_max=None,
                       max_grad_norm=cfg.dp.max_grad_norm if cfg.dp else None, steps_max=None,
                       bytes_total=sum(run_.bytes_per_node.values()), seconds=round(run_.seconds, 1))
