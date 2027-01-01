@@ -27,3 +27,7 @@ OpenAI Codex assisted with the fork's synthetic experiments, implementation, tes
 ## Count tools and their test questions · December 2026
 
 Claude wrote the code, tests and documentation in pull requests #79 to #85 and in the one that adds diagnoses, and ran the comparison of the count preview with local language models. It chose the codes in the [16 diagnosis groups](docs/06-harmonisation.md#diagnoses-16-broad-groups), starting from AHRQ's public categories. No clinician has checked them. It also wrote seven of the question lists in [docs/questions](docs/questions/README.md) and chose the right answers for the paper titles. Three of the seven are lists of 60 new test questions. Claude had helped build the preview before it worded them, so questions from people would be stronger evidence. No credentialed patient records were accessed. The team must check the diagnosis groups, questions, answers and results before relying on them.
+
+## Handoff and calibration reports · 31 December 2026
+
+OpenAI Codex compared the synthetic evaluation receipt with the handoff code, reconstructed the expected output digest, calculated the model differences and drafted the documentation updates. It summarised existing E13 tables without rerunning the training experiments. It did not receive the original evaluation file or any credentialed patient data.

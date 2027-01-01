@@ -86,4 +86,4 @@ There are two ways to run it:
 | Audits | |
 | CDS Hooks risk card service | |
 
-When describing the project, call it **a federation that runs as separate services on one machine, with synthetic data**, not a deployed system. Running it across real machines and real hospitals is still ahead.
+The coordinator and hospital services have exchanged updates on one computer. In a separate [three-laptop rehearsal](course/handoff.md), operators copied synthetic checkpoints between machines for sequential training and evaluation. Those files contained unprotected weights. The team has yet to demonstrate live federated rounds across machines or a deployment in a hospital.

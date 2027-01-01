@@ -4,15 +4,15 @@
 
 HarmoniFL is a standards-first, privacy-audited, hierarchical federated learning system for ICU risk prediction. It is a health informatics course project (CS792/HLTH612, University of Waterloo, Winter 2027). ICU mortality on eICU-CRD is the first test case.
 
-> **Status (v0.8):** works end to end on synthetic, eICU-shaped data (no real patients), both as a simulator and as **separate hospital services talking to a coordinator over HTTP**, with per-hospital policy files. It has not run across real machines or real hospitals, and its numbers are not clinical evidence. See [what's real and what isn't](docs/04-architecture.md#whats-real-today-and-what-isnt) and the [issues](https://github.com/salmanbashashaik/HarmoniFL/issues) for the roadmap.
+> **Status (v0.8):** works end to end on synthetic, eICU-shaped data (no real patients), both as a simulator and as **separate hospital services talking to a coordinator over HTTP**, with per-hospital policy files. The HTTP services have run on one machine. The team also completed an offline handoff across three laptops. All results are synthetic and have no clinical validation. See [what's real and what isn't](docs/04-architecture.md#whats-real-today-and-what-isnt) and the [issues](https://github.com/salmanbashashaik/HarmoniFL/issues) for the roadmap.
 
 ## The questions we study
 
-**Main question:** what does patient-level privacy cost each hospital in calibration and ranking, and can it be prevented or repaired? See [docs/21](docs/21-calibration-study.md). A [live demo](https://salmanbashashaik.github.io/harmonifl/) runs trained models in the browser on synthetic patients.
+**Main question:** what does patient-level privacy cost each hospital in calibration and ranking, and can it be prevented or repaired? See the [main study report](docs/course/calibration-report.md) and [protocol](docs/21-calibration-study.md). A [live demo](https://salmanbashashaik.github.io/harmonifl/) runs trained models in the browser on synthetic patients.
 
 **Second study:** does hospital order matter? Reversing the order changed AUROC by 0.023 on average in 75 paired synthetic comparisons. See the [technical report](docs/course/report.md), [reproduction commands](docs/course/runbook.md), [slides](docs/course/HarmoniFL.pdf) and [issue index](docs/course/status.md).
 
-For the [three-laptop rehearsal](docs/course/handoff.md), one site trains a synthetic model, a second continues from its weights and a third assesses the frozen models. The recorded rehearsal used three processes on one computer.
+For the [three-laptop rehearsal](docs/course/handoff.md), one site trains a synthetic model, a second continues from its weights and a third assesses the frozen models. On 31 December 2026 the third laptop scored all three checkpoints with zero training updates. See the [three-model comparison](docs/course/report.md#three-laptop-handoff).
 
 ## Why
 
