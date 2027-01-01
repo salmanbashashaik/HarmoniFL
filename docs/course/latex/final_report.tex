@@ -1,0 +1,210 @@
+% Main file. Build with pdfLaTeX and BibTeX. See README.md for sources.
+% Layout adapted from Krish Patel's query-runtime-transfer/final_report.tex.
+\documentclass{article}
+\usepackage[final,nonatbib]{project}
+\usepackage[T1]{fontenc}
+\usepackage{times,amsmath,amssymb,booktabs,array,graphicx,tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks,hypertexnames=false]{hyperref}
+\hypersetup{pdftitle={HarmoniFL: Can Hospitals Recalibrate a Privately Trained ICU Risk Model?},
+ pdfauthor={Krish Patel, Shaik Salman Basha, Hrutil Patel},pdfsubject={CS 792 / HLTH 612, Winter 2027}}
+\definecolor{ink}{HTML}{203951}
+\definecolor{tealblue}{HTML}{00736D}
+\definecolor{rust}{HTML}{A74720}
+\newcommand{\codeurl}{github.com/salmanbashashaik/HarmoniFL}
+\newcommand{\sourcefile}[2]{\href{https://github.com/salmanbashashaik/HarmoniFL/blob/5854ceae86c5608904bcb242698bfa8567cbecc2/#1}{\textcolor{tealblue}{#2}}}
+\input{results/numbers.tex}
+\makeatletter
+\renewcommand{\@noticestring}{CS 792 / HLTH 612 (Winter 2027). University of Waterloo. Project report, working draft.}
+\makeatother
+\raggedbottom
+\renewcommand{\arraystretch}{1.12}
+\title{HarmoniFL: Can Hospitals Recalibrate\\a Privately Trained ICU Risk Model?}
+\author{Krish Patel \qquad Shaik Salman Basha \qquad Hrutil Patel\\
+\normalfont University of Waterloo\\
+\normalfont CS 792 / HLTH 612 \quad Winter 2027}
+\date{}
+\hyphenation{Pfohl}
+\begin{document}
+\maketitle
+\begin{abstract}
+Can a hospital use local outcomes to correct probability errors introduced by private training? We predicted in-hospital mortality from the first 24 hours of synthetic intensive care stays. Across 40 simulated hospitals and five training seeds, the mean excess log loss of private federated training at $\varepsilon=3$ fell from \RawGap{} to \AfterGap{} after each hospital fitted one intercept. The correction closed about \ClosedGap\% of the gap without changing patient rankings. On ten further networks, it closed 83--89\% of the gap at larger hospitals and $-9$\% to 36\% at smaller ones. Varying the training schedule at fixed sites changed this result substantially. A larger clipping threshold reduced the initial loss gap in both groups. All performance estimates use synthetic patients. Code and results are available at \href{https://\codeurl}{\nolinkurl{\codeurl}}.
+\end{abstract}
+
+\section{Introduction}
+Consider two intensive care units (ICUs) using the same mortality model. The model assigns a risk of 10\% to a group of patients at each site. If 10\% of that group die at one site and 20\% at the other, the score means something different at the two sites. A single measure of how well the model ranks patients can miss this discrepancy.
+
+HarmoniFL lets hospitals prepare comparable records locally and train a shared model by exchanging updates. Differentially private training limits each patient's influence on an update. Clipping that influence and adding noise can change both the ordering of patients and the risk attached to each score. A hospital can change the second property by fitting a local intercept with validation outcomes.
+
+We ask two questions. \textbf{Q1.} How much does private training change log loss and ranking at a participating hospital, and how much of the difference remains after local recalibration? \textbf{Q2.} How stable is the correction when hospital size, training schedule or clipping threshold changes? We also test whether a separate hospital can evaluate a transferred model without participating in training.
+
+\section{Related Work}
+Federated averaging combines updates from participating hospitals \citep{mcmahan2017}. \citet{pfohl2019} studied federated and private learning across 31 hospitals in the eICU database \citep{pollard2018}. In vision and language tasks, \citet{zhang2022} linked gradient clipping to miscalibration and studied post-training corrections. \citet{bu2023} examined how clipping and learning rate interact. \citet{maddock2025} studied federated calibration under user-level privacy.
+
+\clearpage
+\section{Problem Setup}
+Hospital $h$ observes first-day features $x_i$ and a binary indicator $y_i$ for death during the associated admission. A logistic model assigns log odds $z_i=w^\top x_i+b$ and probability $\sigma(z_i)=1/(1+e^{-z_i})$. The hospital holds out separate validation and test patients. Its validation data determine the local correction. Its test data measure performance after that choice.
+
+\begin{figure}[ht]
+\centering
+\input{figures/architecture.tex}
+\caption{Data flow in the federated simulation. Hospitals contribute training updates and receive model weights. A local intercept uses validation outcomes after training. Each hospital evaluates both versions on the same test patients.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Data harmonisation and eligibility}
+HarmoniFL converts eICU-shaped tables or FHIR R4 resources into a common subset of the OMOP data model. Each hospital stores its records in DuckDB. The adapters use LOINC codes for measurements and UCUM codes for units. For example, an unrecognised lab stays in the local database with its original value. The quality check can flag the missing mapping, and the feature query omits that measurement.
+
+The separate \texttt{federate} demonstration illustrates participation rules. A worker excludes patients without consent for the study. It also checks whether the site permits training and weight transfer, meets the minimum cohort size, has updates left and passes quality checks. A refusal prevents the worker from sending a model update.
+
+We select the first ICU stay of adults aged 18 or older with at least 24 hours in intensive care and a recorded discharge disposition. The first 24 hours yield a mean, minimum, maximum and missingness indicator for each of 18 measurements. Age and a binary sex indicator bring the feature count to 74. We exclude diagnosis codes that may be recorded after the prediction window. Patients within each hospital are split roughly 60/20/20 into training, validation and test sets.
+
+\section{Methods}
+\subsection{Training and privacy controls}
+The federated model uses ten global rounds with two regional rounds per global round. Each hospital computes training updates locally. The simulator combines regional updates into the shared model (Figure~\ref{fig:architecture}). We compare this reference with a local-only model, a clipping-only control and three private training settings. Learning rates are selected on a separate synthetic proxy network. Training stops after a fixed number of rounds.
+
+For each patient gradient $g_i$, the private trainer uses $\tilde g_i=g_i\min(1,C/\lVert g_i\rVert_2)$, with zero gradients left unchanged. It adds Gaussian noise to the sum of clipped gradients before updating the model \citep{abadi2016}. The threshold $C$ limits the influence of large gradients. The clipping-only control omits the noise and has no privacy guarantee. The main comparison uses $C=1$, per-hospital training budgets $\varepsilon\in\{8,3,1\}$ and $\delta=10^{-5}$.
+
+\clearpage
+\subsection{A local correction and a paired comparison}
+For validation patients $V_h$, hospital $h$ estimates one intercept by minimising penalised log loss,
+\begin{equation}
+\widehat c_h=\operatorname*{arg\,min}_{c\in\mathbb R}\left\{
+\sum_{i\in V_h}\left[\log(1+e^{z_i+c})-y_i(z_i+c)\right]+\frac{c^2}{2}\right\}.
+\label{eq:fit}
+\end{equation}
+The penalty shrinks the adjustment towards zero. The hospital retains $\widehat c_h$ locally and evaluates $\sigma(z_i+\widehat c_h)$ on its test set. This function increases strictly with $z_i$, so the within-hospital area under the receiver operating characteristic curve (AUROC) stays fixed.
+
+Let $L_{h,s}^{m,a}$ denote mean test log loss at hospital $h$ for seed $s$, training method $m$ and adjustment $a$. We pair a private model with the federated reference using the same adjustment rule on each. For $H$ hospitals and $S$ seeds the mean difference and the share closed are
+\begin{equation}
+ D_a=\frac{1}{H S}\sum_{h=1}^H\sum_{s=1}^S
+ \left(L_{h,s}^{\mathrm{private},a}-L_{h,s}^{\mathrm{reference},a}\right),
+ \qquad R=1-\frac{D_{\mathrm{site}}}{D_{\mathrm{raw}}}.
+\label{eq:gap}
+\end{equation}
+We interpret $R$ when $D_{\mathrm{raw}}>0$. A negative $R$ means the reference gained more from the adjustment. It can occur even if both models improved. We also evaluate a shared intercept and a local intercept plus a positive slope.
+
+\section{Experimental Setup}
+The main network has 40 synthetic hospitals with 500 to 3,000 stays each. We use network seed 42 and training seeds 0 to 4. Each hospital receives equal weight. We average over training seeds within each site and bootstrap the paired hospital differences 2,000 times. The 2.5th and 97.5th percentiles give the reported intervals. AUROC requires at least five deaths and five survivors in the site's test split.
+
+To study sensitivity, we generate five networks in each of two size ranges using network seeds 101 to 105 and two training seeds per network. We vary $C$ between 1 and 5 at $\varepsilon=3$. Separate comparisons on network seeds 101 to 103 vary the training schedule while holding the hospitals fixed. These follow-ups test sensitivity within the same simulator.
+
+\section{Results}
+\subsection{Q1. Probability error and ranking on the first network}
+\begin{table}[ht]
+\centering\small
+\caption{Initial 40-hospital network, five seeds. Lower log loss and higher AUROC are better. The final column is pooled calibration-in-the-large on the log-odds scale before adjustment. A positive value means the model underpredicts risk overall.}
+\label{tab:primary}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Log loss} & Pooled calibration\\
+\cmidrule(lr){3-4}
+Training method & AUROC & Raw & Site intercept & in the large\\
+\midrule
+\PrimaryRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+At $\varepsilon=3$, raw log loss rose from 0.266 to 0.330. After local adjustment, the reference reached 0.259 and the private model reached 0.266. Comparing the corrected private model with the raw reference would suggest that the gap had disappeared. Correcting both leaves a measurable difference.
+
+\clearpage
+\begin{figure}[ht]
+\centering
+\input{figures/intervals.tex}
+\caption{Paired log-loss differences on the first network. Each point is a mean across hospitals and each line a 95\% hospital bootstrap interval. The reference receives the same type of adjustment as the model it is compared with.}
+\label{fig:intervals}
+\end{figure}
+
+The paired log-loss gap at $\varepsilon=3$ fell from \RawGap{} (95\% interval 0.046 to 0.082) to \AfterGap{} (0.004 to 0.010). Equation~\eqref{eq:gap} gives $1-\AfterGap/\RawGap\approx\ClosedGap\%$. The source tables round the model means and the paired differences separately. This explains the last-digit discrepancy with Table~\ref{tab:primary}.
+
+Clipping alone produced a raw gap of 0.064 (Figure~\ref{fig:intervals}). At these settings most of the excess log loss was present even with noise switched off. The paired AUROC difference was $-0.001$ for clipping alone, $-0.004$ at $\varepsilon=3$ and $-0.014$ at $\varepsilon=1$. The local intercept cannot reverse this loss in ranking.
+
+At $\varepsilon=3$, a shared intercept left a gap of 0.004. Allowing each hospital to fit a slope as well as an intercept left 0.006. The shared correction gave the smallest gap, but required information from multiple hospitals.
+
+\subsection{Q2. When does the correction work?}
+On the ten additional networks, one intercept closed most of the gap at larger hospitals. At smaller hospitals it closed at most 36\% under the original schedule (Figure~\ref{fig:replication}). On one network the private model improved from 0.324 to 0.304 in log loss, yet its gap to the reference widened. The reference improved by more.
+
+\begin{figure}[ht]
+\centering
+\input{figures/replication.tex}
+\caption{Fraction of the gap closed at $\varepsilon=3$ and $C=1$. Each mark represents a network of 40 hospitals. Within each group, rows run from network seed 101 at the top to 105 at the bottom. Each estimate averages two training seeds.}
+\label{fig:replication}
+\end{figure}
+
+Hospital size also changes the number of optimiser steps in each round. On the smaller-hospital network with seed 101, reducing the learning rate from 0.25 to 0.10 at ten rounds changed the share closed from $-9$\% to 95\%. The raw gap grew from 0.011 to 0.052 while the adjusted gap fell from 0.012 to 0.003. The hospitals and patient splits were unchanged. Both the starting gap and the remaining error matter when interpreting a percentage.
+
+\clearpage
+\subsection{Changing the training threshold}
+\begin{table}[ht]
+\centering\small
+\caption{Mean differences from the federated reference across five networks per size group at $\varepsilon=3$. Positive log-loss differences and negative AUROC differences indicate worse performance. Each comparison uses the same hospitals.}
+\label{tab:rep}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Hospitals & Clip norm $C$ & Raw loss gap & Adjusted loss gap & AUROC gap\\
+\midrule
+\RepRows
+\bottomrule
+\end{tabular*}
+\end{table}
+Increasing the clipping threshold reduced the raw gap from 0.068 to 0.003 in the larger group and from 0.034 to 0.012 in the smaller group. The AUROC differences moved in opposite directions across groups. At $C=5$, fitting an intercept left the gap about the same in both groups. A smaller initial gap leaves less scope for a correction.
+
+\subsection{Separate demonstration on three laptops}
+To test the transfer workflow, site A trained for three epochs, saved that checkpoint and trained for three more epochs as a control. Site B continued from the earlier checkpoint for three epochs. Site C scored all three models using A's feature scaling and made zero training updates. The operators transferred files manually. This demonstration used unprotected synthetic model weights.
+
+\begin{table}[ht]
+\centering\small
+\caption{Three frozen models scored on one held-out synthetic site. The Brier score measures mean squared probability error. Lower values are better.}
+\label{tab:handoff}
+\begin{tabular*}{.91\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Training path & AUROC & Brier score\\
+\midrule
+\HandoffRows
+\bottomrule
+\end{tabular*}
+\end{table}
+The continued model reduced the Brier score by 48.6\% relative to six epochs at A and raised AUROC by 0.0336. The initial three-epoch model ranked patients best. The transfer verified that a third site could evaluate the checkpoints. Replaying these fixed inputs on another machine adds no independent test patients.
+
+\section{Discussion and Limitations}
+The main result depends on what each hospital is allowed to do with its validation labels. If it can fit a local correction, both the reference and private models can benefit. Reporting only the private model's improvement overstates how much of the comparative disadvantage disappears.
+
+The simulator deliberately varies baseline risk and uses one latent severity variable to generate features. This can favour intercept adjustment. The bootstrap intervals describe variation across hospitals in one generated network. They omit uncertainty from drawing new patients within each site. The privacy budgets refer to individual training runs. Normalisation statistics, the shared intercept and reported metrics fall outside these budgets. Multiple releases require additional accounting.
+
+\section{Conclusion}
+A local intercept closed about \ClosedGap\% of the initial log-loss gap at $\varepsilon=3$, but the benefit varied with the training schedule. Raising the clipping threshold reduced the initial gap in both size groups. A hospital evaluating this approach should compare both models on its own held-out patients and measure ranking separately. Clinical performance remains untested.
+
+\clearpage
+\section*{Reproducibility}
+The project snapshot is \href{https://github.com/salmanbashashaik/HarmoniFL/tree/5854ceae86c5608904bcb242698bfa8567cbecc2}{\texttt{5854ceae}}. The links below point to the implementation and aggregate tables used for this draft. All performance estimates come from synthetic experiments. The public eICU demo served as a separate check of the data adapter. The \sourcefile{docs/course/runbook.md}{runbook} gives instructions for running the prototype.
+
+\begin{table}[ht]
+\small\centering
+\begin{tabular}{@{}p{.31\linewidth}p{.64\linewidth}@{}}
+\toprule
+Report component & Implementation or recorded evidence\\
+\midrule
+Cohort and features & \sourcefile{harmonifl/cohort.py}{Cohort query} and \sourcefile{docs/08-cohort-and-features.md}{feature definitions}\\
+Model fitting and scoring & \sourcefile{harmonifl/calstudy.py}{Calibration study} and \sourcefile{docs/21-calibration-study.md}{experimental protocol}\\
+Table~\ref{tab:primary} and Figure~\ref{fig:intervals} & \sourcefile{docs/results/calibration_study_synthetic.md}{Model averages and paired hospital intervals}\\
+Table~\ref{tab:rep} and Figure~\ref{fig:replication} & \sourcefile{docs/results/calibration_size_and_clipping.md}{Ten additional networks and training schedules}\\
+Table~\ref{tab:handoff} & \sourcefile{docs/course/handoff.md}{Handoff protocol} and \sourcefile{docs/course/report.md}{checkpoint comparison}\\
+Data conversion & \sourcefile{docs/results/eicu-demo-validation.md}{Public demo adapter checks}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{A separate test of training order}
+In the \sourcefile{docs/course/report.md}{training order study}, the team reversed the sequence of source hospitals and evaluated both models at a new hospital. Across 75 paired comparisons, the absolute AUROC difference averaged 0.023. The forward order won 37 times. Neither order consistently ranked patients better. This experiment asks whether a model transfers to a new hospital, whereas the privacy study measures the loss at hospitals that contributed to training.
+
+\section*{Acknowledgement}
+We used generative AI to assist with the prototype, experiments, documentation and preparation of this draft. OpenAI Codex adapted the report layout, assembled the tables and figures from existing aggregate results and drafted the text. The \sourcefile{AI_DISCLOSURE.md}{project disclosure} describes the wider use of these tools. The authors remain responsible for checking the analysis, references and interpretation before submission.
+
+\begingroup\small
+\setlength{\bibsep}{.38\baselineskip}
+\bibliographystyle{abbrvnat}
+\bibliography{references}
+\endgroup
+\end{document}
