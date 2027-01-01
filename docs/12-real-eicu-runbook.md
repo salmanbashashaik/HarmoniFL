@@ -6,7 +6,9 @@
 - **Never send credentialed rows, or anything derived from them, to an online service or AI assistant.** That includes ChatGPT, Claude, Copilot Chat, shared Colab notebooks with outputs, and remote-desktop or "computer use" assistants that can read your screen or files. AI tools may see code and synthetic data only. Local LLMs are fine.
 - **Run the real-data steps yourself, in your own terminal**, not through an AI agent or remote shell.
 - **Keep outputs out of git and out of cloud-synced folders** (iCloud, Dropbox, Google Drive, OneDrive, Desktop, Documents).
-- **Only `shareable_summary.md` may leave your machine**, and `gate_report.md` if you run `harmonifl gate-report --out OUT` after step 2 (how many hospitals fail each quality check; no training, no model results). If something crashes, reproduce it on the open eICU demo or the synthetic fixture before asking for help, because tracebacks can contain data values.
+- **Only `shareable_summary.md` may leave your machine.** If something crashes, reproduce it on the open eICU demo or the synthetic fixture before asking for help, because tracebacks can contain data values.
+
+`harmonifl gate-report --out OUT` after step 2 writes `gate_report.md`: how many hospitals fail each quality check, with no training and no model results. Whether the team may share it is still to be decided (#25).
 
 ## Validate on the open eICU demo first
 

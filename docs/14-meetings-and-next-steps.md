@@ -73,7 +73,7 @@ All work is tracked as GitHub issues, grouped into milestones (v0.6 known gaps â
 
 1. Confirm the four-layer plan and owners with Krish and Hrutil (#27).
 2. Validate on the open eICU demo, then the credentialed runs on your own machine (#22â€“#24).
-3. Build and run the containers (#8); run nodes on separate machines.
+3. Run nodes on separate machines (the containers run in CI, on one machine).
 4. Load Athena vocabularies (#17), then Topics 1 and 2 on top of the query and policy layers (#15, #16).
 5. Synthetic-data arm and the "what it takes" report (#18, #19).
 

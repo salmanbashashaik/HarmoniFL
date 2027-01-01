@@ -62,7 +62,7 @@ def stay_times(patient: pd.DataFrame) -> pd.DataFrame:
     """
     hss = patient.patienthealthsystemstayid.astype(int)
     year_int = patient.hospitaldischargeyear.fillna(2014).astype(int)
-    died = (patient.hospitaldischargestatus == "Expired").astype(int)
+    died = (patient.hospitaldischargestatus == "Expired").astype(int).groupby(hss).transform("max")
     rank = ((year_int * 10 + died) * 10**10 + hss).groupby(patient.uniquepid).rank(method="dense").astype(int) - 1
     shift = patient.uniquepid.map(lambda u: int(hashlib.md5(str(u).encode()).hexdigest()[:6], 16) % 120) + 120 * rank
     hosp_admit = pd.to_datetime(year_int.astype(str) + "-01-01") + pd.to_timedelta(shift, unit="D")

@@ -1,5 +1,6 @@
 """eICU gives only the discharge year, and its hospital stay ids need not be in date order."""
 import duckdb
+import pandas as pd
 
 from harmonifl import dq, synth
 from harmonifl.adapters.eicu import stay_times
@@ -22,6 +23,13 @@ def test_nobody_is_admitted_after_dying_whatever_the_stay_ids_say():
     same_year_pairs = p.groupby(["uniquepid", "hospitaldischargeyear"]).size().gt(1).sum()
     assert same_year_pairs > 50 and t.died.sum() > 50
     assert (t.hosp_admit == last)[t.died].all()
+
+
+def test_one_admission_keeps_one_date_when_its_icu_rows_disagree_about_death():
+    p = synth.generate(synth.SynthConfig(seed=3))["patient"]
+    two = p[p.hospitaldischargestatus == "Expired"].head(1)
+    p = pd.concat([two, two.assign(patientunitstayid=1, hospitaldischargestatus="Alive")])
+    assert stay_times(p).hosp_admit.nunique() == 1
 
 
 def test_reversed_stay_ids_do_not_fail_the_gate(tmp_path):
