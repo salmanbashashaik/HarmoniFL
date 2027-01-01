@@ -1,5 +1,7 @@
 # HarmoniFL course report
 
+[View the current PDF](../HarmoniFL_Report.pdf)
+
 The six-page E13 draft uses synthetic results. The [study summary](../calibration-report.md) and [training order and handoff study](../report.md) describe the experiments.
 
 ## Build on macOS and Windows
@@ -23,7 +25,12 @@ Open `final_report.pdf` in that folder. The build runs pdfLaTeX and BibTeX as ne
 - Edit `final_report.tex` for the title, authors, sections, captions and equations.
 - Edit the TikZ drawings under `figures/` and the bibliography in `references.bib`.
 - Run the same build command after edits. For automatic rebuilds while editing, use `latexmk -pdf -pvc final_report.tex` and stop with Ctrl+C. If a viewer locks the PDF on Windows, close it and rebuild.
-- To remove temporary files while keeping the PDF, run `latexmk -c final_report.tex`. Commit source changes only. The generated PDF and auxiliary files are ignored.
+- To remove temporary files while keeping the PDF, run `latexmk -c final_report.tex`. Git ignores local build products. After reviewing the rebuilt PDF, refresh the shared copy with the command for your platform and commit it alongside the source changes.
+
+| Platform | Run from this directory |
+| --- | --- |
+| macOS | `cp final_report.pdf ../HarmoniFL_Report.pdf` |
+| Windows PowerShell | `Copy-Item final_report.pdf ../HarmoniFL_Report.pdf` |
 
 For Overleaf, upload the contents of this directory with its subfolders intact. Select `final_report.tex` as the main file and pdfLaTeX as the compiler.
 
