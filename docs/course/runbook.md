@@ -1,5 +1,7 @@
 # Demonstration and reproduction
 
+For the primary privacy and calibration study, use the [PowerPoint and demonstration guide](deliverables.md). The presentation below covers the separate training-order study.
+
 Open [HarmoniFL.pdf](HarmoniFL.pdf) for a seven-slide presentation. For the interactive version open `docs/course/demo.html` from the checkout and keep `results.js` beside it. Use the left and right arrows, change networks on slide 4 and switch metrics on slide 5. No web connection is needed for the presentation.
 
 ## Install

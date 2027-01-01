@@ -2,7 +2,18 @@
 
 [View the current PDF](../HarmoniFL_Report.pdf)
 
-The six-page E13 draft uses synthetic results. The [study summary](../calibration-report.md) and [training order and handoff study](../report.md) describe the experiments.
+The seven-page E13 report uses synthetic results. The [study summary](../calibration-report.md) and [training order and handoff study](../report.md) describe the experiments.
+
+## Course documents
+
+[Open the course package and demonstration guide](../deliverables.md). The three written documents use the same project style. The individual recording slides use Beamer.
+
+| Main file | PDF to review |
+| --- | --- |
+| `final_report.tex` | [Technical documentation](../HarmoniFL_Report.pdf) |
+| `proposal.tex` | [Research proposal](../HarmoniFL_Proposal.pdf) |
+| `literature_review.tex` | [Individual literature review](../Krish_Patel_Literature_Review.pdf) |
+| `recording.tex` | [Recording slides](../Krish_Patel_Recording_Slides.pdf) |
 
 ## Build on macOS and Windows
 
@@ -18,7 +29,7 @@ cd docs/course/latex
 latexmk -pdf -interaction=nonstopmode -halt-on-error final_report.tex
 ```
 
-Open `final_report.pdf` in that folder. The build runs pdfLaTeX and BibTeX as needed. No Python, patient data, or training run is required. If the command is missing, check that `latexmk -v`, `pdflatex --version` and `bibtex --version` work in the same terminal after restarting it.
+To build all four PDFs after entering this directory, run `latexmk -pdf -interaction=nonstopmode -halt-on-error final_report.tex proposal.tex literature_review.tex recording.tex`. Open `final_report.pdf` in that folder. The build runs pdfLaTeX and BibTeX as needed. No Python, patient data, or training run is required. If the command is missing, check that `latexmk -v`, `pdflatex --version` and `bibtex --version` work in the same terminal after restarting it.
 
 ## Edit and preview
 
@@ -32,7 +43,9 @@ Open `final_report.pdf` in that folder. The build runs pdfLaTeX and BibTeX as ne
 | macOS | `cp final_report.pdf ../HarmoniFL_Report.pdf` |
 | Windows PowerShell | `Copy-Item final_report.pdf ../HarmoniFL_Report.pdf` |
 
-For Overleaf, upload the contents of this directory with its subfolders intact. Select `final_report.tex` as the main file and pdfLaTeX as the compiler.
+For other documents, substitute the main file and matching PDF name from the table above. The proposal and review use `course_header.tex`. Keep `literature.bib` and `references.bib` in the same folder.
+
+For Overleaf, upload the contents of this directory with its subfolders intact. Select the desired main file above and pdfLaTeX as the compiler.
 
 ## Update the synthetic results
 

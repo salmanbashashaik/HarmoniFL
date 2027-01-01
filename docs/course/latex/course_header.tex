@@ -1,0 +1,15 @@
+% Shared layout adapted from the course report. See README.md for attribution.
+\documentclass{article}
+\usepackage[final,nonatbib]{project}
+\usepackage[T1]{fontenc}
+\usepackage{times,amsmath,amssymb,booktabs,array}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks,hypertexnames=false]{hyperref}
+\raggedbottom
+\renewcommand{\arraystretch}{1.22}
+\makeatletter
+\renewcommand{\@noticestring}{University of Waterloo. CS 792 / HLTH 612, Winter 2027. \assignment}
+\makeatother
+\newcommand{\refs}[1]{\begingroup\small\setlength{\bibsep}{.4\baselineskip}
+\bibliographystyle{abbrvnat}\bibliography{#1}\endgroup}
+\date{}

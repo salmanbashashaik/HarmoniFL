@@ -16,7 +16,7 @@
 \newcommand{\sourcefile}[2]{\href{https://github.com/salmanbashashaik/HarmoniFL/blob/5854ceae86c5608904bcb242698bfa8567cbecc2/#1}{\textcolor{tealblue}{#2}}}
 \input{results/numbers.tex}
 \makeatletter
-\renewcommand{\@noticestring}{CS 792 / HLTH 612 (Winter 2027). University of Waterloo. Project report, working draft.}
+\renewcommand{\@noticestring}{CS 792 / HLTH 612 (Winter 2027). University of Waterloo. Technical documentation.}
 \makeatother
 \raggedbottom
 \renewcommand{\arraystretch}{1.12}
@@ -178,7 +178,7 @@ A local intercept closed about \ClosedGap\% of the initial log-loss gap at $\var
 
 \clearpage
 \section*{Reproducibility}
-The project snapshot is \href{https://github.com/salmanbashashaik/HarmoniFL/tree/5854ceae86c5608904bcb242698bfa8567cbecc2}{\texttt{5854ceae}}. The links below point to the implementation and aggregate tables used for this draft. All performance estimates come from synthetic experiments. The public eICU demo served as a separate check of the data adapter. The \sourcefile{docs/course/runbook.md}{runbook} gives instructions for running the prototype.
+The project snapshot is \href{https://github.com/salmanbashashaik/HarmoniFL/tree/5854ceae86c5608904bcb242698bfa8567cbecc2}{\texttt{5854ceae}}. The links below point to the implementation and aggregate tables used for this report. All performance estimates come from synthetic experiments. The public eICU demo served as a separate check of the data adapter. The \sourcefile{docs/course/runbook.md}{runbook} gives instructions for running the prototype.
 
 \begin{table}[ht]
 \small\centering
@@ -200,11 +200,49 @@ Data conversion & \sourcefile{docs/results/eicu-demo-validation.md}{Public demo 
 In the \sourcefile{docs/course/report.md}{training order study}, the team reversed the sequence of source hospitals and evaluated both models at a new hospital. Across 75 paired comparisons, the absolute AUROC difference averaged 0.023. The forward order won 37 times. Neither order consistently ranked patients better. This experiment asks whether a model transfers to a new hospital, whereas the privacy study measures the loss at hospitals that contributed to training.
 
 \section*{Acknowledgement}
-We used generative AI to assist with the prototype, experiments, documentation and preparation of this draft. OpenAI Codex adapted the report layout, assembled the tables and figures from existing aggregate results and drafted the text. The \sourcefile{AI_DISCLOSURE.md}{project disclosure} describes the wider use of these tools. The authors remain responsible for checking the analysis, references and interpretation before submission.
+We used generative AI to assist with the prototype, experiments, documentation and preparation of this report. OpenAI Codex adapted the report layout, assembled the tables and figures from existing aggregate results and drafted the text. The \sourcefile{AI_DISCLOSURE.md}{project disclosure} describes the wider use of these tools. The authors remain responsible for checking the analysis, references and interpretation before submission.
 
 \begingroup\small
 \setlength{\bibsep}{.38\baselineskip}
 \bibliographystyle{abbrvnat}
 \bibliography{references}
 \endgroup
+\clearpage
+\appendix
+\section{Running and checking the prototype}
+The \sourcefile{docs/course/runbook.md}{installation guide} uses Python 3.12. Run the commands below at the repository root after installing the project. Use a fresh output directory for each exercise. The command-line interface can reuse a network in the output folder, so a directory used for a different study would change the experiment.
+
+\subsection{A count request before any data leave a site}
+{\fontsize{8}{10}\selectfont
+\begin{verbatim}
+harmonifl build-synthetic --small --out runs/review
+cd runs/review
+harmonifl policy init --network network
+harmonifl preview "count patients by age group" --network network
+harmonifl preview "how many patients returned within 30 days" --network network
+cd ../..
+\end{verbatim}
+}
+The first command builds a six-hospital demonstration. The \texttt{policy init} command creates the site policies. The preview reads the registry, policies and any existing count ledger. For the age request it proposes a grouping compatible with participating sites. If one eligible site requires wider bands, a finer release would violate that site's rule. A return within 30 days needs an index event and a definition of return. A count by age or diagnosis cannot answer it.
+
+Neither preview opens a patient database, executes a count or spends a release budget. The researcher must confirm the proposed cohort and submit a structured request separately. The executing service checks permission and remaining budget again because policy can change between preview and execution.
+
+\subsection{Acceptance checks and failure handling}
+\begin{center}\small
+\begin{tabular}{@{}p{.22\linewidth}p{.33\linewidth}p{.37\linewidth}@{}}
+\toprule
+Check & Expected observation & Response to a failure\\
+\midrule
+Data import & Each eligible stay links to the correct patient, site and visit. & Check missing age and identifier mappings before counting rows.\\[4pt]
+Query preview & An age question gives a proposal. A return question asks for clarification. & Stop if a preview returns a patient count. Check the policy path and query mode.\\[4pt]
+Local training & The worker checks permission and update limits. & Inspect the refusal. Keep the site out until its own policy permits training.\\[4pt]
+Model transfer & C uses A's feature scaling and performs zero fits. & Compare checkpoint receipts and feature order before interpreting scores.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Reproducing the comparison}
+Run \texttt{harmonifl calibration -{}-out runs/e13check -{}-seeds 5} for a fresh default simulation. Check the network size before comparing values. Table~\ref{tab:primary} uses a specific 40-site configuration with 14 Midwest, 13 South, eight West, four Northeast and one unknown-region site. The default command alone does not specify that configuration. The \sourcefile{docs/results/calibration_study_synthetic.md}{archived paired estimates} provide the numerical check for Figure~\ref{fig:intervals}.
+
+\textbf{Trust boundary.} In the \sourcefile{docs/13-known-gaps.md}{HTTP prototype}, a coordinator can supply training settings inconsistent with its stated privacy budget. A site needs independent noise and cumulative budget checks across setup calls. Until then, the simulator's training budgets cannot certify a deployed hospital service. The laptop test and the loopback service test also have different trust boundaries.
 \end{document}
