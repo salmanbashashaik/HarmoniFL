@@ -258,8 +258,10 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
 
     # 6. release
     run_.weights, run_.best_round, run_.norm, run_.groups = best[2], best[1], (mean, std), groups
-    run_.epsilons = {i: r["epsilon"] for i, r in _each(live(ids), lambda i, c: c.get("/train/epsilon")).items()
-                     if r["epsilon"] is not None}
+    # This endpoint includes earlier DP runs. Never label a nonprivate model with their bound.
+    reports = _each(live(ids), lambda i, c: c.get("/train/epsilon"))
+    run_.epsilons = {i: r["epsilon"] for i, r in reports.items()
+                     if cfg.dp is not None and r["epsilon"] is not None}
     run_.evaluation = _each(live(ids), lambda i, c: c.post("/evaluate", {"weights": run_.weights.tolist(),
                                                                          "model": cfg.model}))
     run_.dropped = sorted(i for i in clients if clients[i].down)

@@ -104,7 +104,13 @@ calibrates the noise multiplier for the proposed plan. Each update is checked ag
 using Opacus RDP composition over the history of sampling rates, noise multipliers and step counts.
 The declared round count calibrates noise. The cumulative budget determines whether another update is allowed.
 
-The node records a dp_training entry before releasing the update. An interrupted aggregation may therefore
+The node rejects a setup without DP when policy requires it or sets a cap. A refused setup leaves the
+last valid configuration intact. The epsilon endpoint reports recorded DP spending even before a fresh
+setup after restart. A later nonprivate run cannot claim that bound.
+
+Before releasing the update, the node flushes its dp_training entry and calls fsync. A failed sync
+withholds the update. If the entry remains readable, the node counts it conservatively.
+An interrupted aggregation may therefore
 consume budget even if no global model is produced. Keep the same ledger and node identity across restarts.
 The accounting covers DP training updates recorded since installation. Older logs lack the required history.
 Do not treat this as a guarantee for earlier runs, nonprivate releases, counts or validation statistics.

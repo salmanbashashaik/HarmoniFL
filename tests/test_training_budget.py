@@ -113,9 +113,64 @@ class TrainingBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(self.h.epsilon(), reference.get_epsilon(1e-5))
 
     def test_no_dp_cannot_bypass_cap(self):
+        with self.assertRaisesRegex(PolicyRefusal, "require_dp_training"):
+            self.h.setup_training({})
+        self.assertIsNone(self.h.cfg)
+        self.trainer.assert_not_called()
+
+    def test_history_visible_before_setup_and_after_refusal(self):
+        self.setup_run()
+        self.update()
+        spent = self.h.epsilon()
+        self.restart()
+        self.assertEqual(self.h.epsilon(), spent)
+        self.setup_run()
+        previous = self.h.cfg
+        with self.assertRaisesRegex(PolicyRefusal, "require_dp_training"):
+            self.h.setup_training({"dp": None})
+        self.assertIs(self.h.cfg, previous)
+        self.assertEqual(self.h.epsilon(), spent)
+
+    def test_uncapped_switch_preserves_private_history(self):
+        self.h.policy = Policy(hospital_id="1")
+        self.setup_run()
+        self.update()
+        spent = self.h.epsilon()
         self.h.setup_training({})
+        self.assertEqual(self.h.epsilon(), spent)
+
+    def test_dp_required_without_cap_rejects_empty_setup(self):
+        self.h.policy = Policy(hospital_id="1", require_dp_training=True)
+        with self.assertRaisesRegex(PolicyRefusal, "require_dp_training"):
+            self.h.setup_training({})
+
+    def test_charge_flushed_before_sync_and_return(self):
+        self.setup_run()
+        observed = []
+        with patch("os.fsync", side_effect=lambda fd: observed.append(self.h.ledger.entries())):
+            self.update()
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(observed[0][-1]["kind"], "dp_training")
+
+    def test_failed_sync_withholds_update_and_keeps_charge(self):
+        self.setup_run(3)
+        with patch("os.fsync", side_effect=OSError("sync failed")):
+            with self.assertRaises(OSError):
+                self.update()
+        self.restart()
+        self.setup_run(3)
         with self.assertRaises(PolicyRefusal):
             self.update()
+        self.trainer.assert_called_once()
+
+    def test_oversized_inputs_are_controlled_refusals(self):
+        huge = 10 ** 400
+        with self.assertRaises(PolicyRefusal):
+            self.h.policy.check_training_budget(huge)
+        for cfg in ({"dp": {"epsilon": huge}}, {"dp": {"max_grad_norm": huge}},
+                    {"dp": {"epsilon": 1}, "batch_size": huge}):
+            with self.subTest(cfg=cfg), self.assertRaises(PolicyRefusal):
+                self.h.setup_training(cfg)
         self.trainer.assert_not_called()
 
     def test_uncapped_non_private_training_still_works(self):

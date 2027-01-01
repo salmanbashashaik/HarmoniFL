@@ -28,6 +28,7 @@ from __future__ import annotations
 import math
 import pathlib
 import secrets
+import sys
 import threading
 from dataclasses import asdict, replace
 from types import SimpleNamespace
@@ -39,7 +40,7 @@ from fastapi import FastAPI, Header, HTTPException
 from . import cohort, dp as dpmod, dq, fl, query
 from .ledger import Ledger
 from .network import NodeInfo, load_registry
-from .policy import CountBudget, Policy, PolicyRefusal
+from .policy import CountBudget, Policy, PolicyRefusal, finite_number
 from .secagg import Client
 from .vocab import Vocabulary
 
@@ -47,9 +48,11 @@ API = "v1"
 
 
 def cfg_from_dict(d: dict) -> fl.FLConfig:
+    if not isinstance(d, dict):
+        raise TypeError("configuration must be an object")
     d = dict(d)
     dpd = d.pop("dp", None)
-    return fl.FLConfig(**d, dp=dpmod.DPConfig(**dpd) if dpd else None)
+    return fl.FLConfig(**d, dp=dpmod.DPConfig(**dpd) if dpd is not None else None)
 
 
 def cfg_to_dict(cfg: fl.FLConfig) -> dict:
@@ -100,14 +103,13 @@ class HospitalNode:
                 plan = cfg_from_dict(cfg)
             except (TypeError, ValueError) as exc:
                 raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid configuration") from exc
+            self.policy.check_training_budget(plan.dp.epsilon if plan.dp is not None else None)
             if plan.dp is not None:
                 for value in (plan.rounds, plan.region_rounds, plan.local_epochs, plan.batch_size):
-                    if type(value) is not int or value <= 0:
+                    if type(value) is not int or not 0 < value <= sys.maxsize:
                         raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid step count")
-                for value in (plan.dp.epsilon, plan.dp.max_grad_norm):
-                    if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
-                        raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid DP parameter")
-                self.policy.check_training_budget(plan.dp.epsilon)
+                if not finite_number(plan.dp.max_grad_norm) or plan.dp.max_grad_norm <= 0:
+                    raise PolicyRefusal(self.policy.hospital_id, "training_plan", "invalid clipping norm")
                 plan.dp = replace(plan.dp, delta=dpmod.TRAINING_DELTA, noise_multiplier=None)
             # Calibrate on a scratch object so a failed setup cannot partially replace a plan.
             scratch = SimpleNamespace(n=self.node.n)
@@ -126,9 +128,10 @@ class HospitalNode:
 
     def epsilon(self) -> float | None:
         with self._training_lock:
-            if self.cfg is None or self.cfg.dp is None:
+            history = self._training_history()
+            if not history and (self.cfg is None or self.cfg.dp is None):
                 return None
-            return dpmod.composed_epsilon(self._training_history(), self.cfg.dp.delta)
+            return dpmod.composed_epsilon(history, dpmod.TRAINING_DELTA)
 
     def _train(self, args: dict, group_size: int) -> np.ndarray:
         # Serialize setup, projection, training and recording for this hospital process.

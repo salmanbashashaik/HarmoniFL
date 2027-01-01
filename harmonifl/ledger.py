@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 import hashlib
 import json
+import os
 import pathlib
 import threading
 import time
@@ -52,6 +53,10 @@ class Ledger:
             entry["hash"] = _digest(entry)
             with open(self.path, "a") as f:
                 f.write(json.dumps(entry, default=str) + "\n")
+                if kind == "dp_training":
+                    # Propagate failures before the node releases the update.
+                    f.flush()
+                    os.fsync(f.fileno())
             return entry
 
     def verify(self) -> bool:

@@ -151,9 +151,18 @@ def test_networked_federation_equals_in_process_simulator(network, frames, tmp_p
     cfg = fl.FLConfig(mode="hier", rounds=3, region_rounds=2, secagg="regional", min_k=3, dp=dp, lr=0.3)
     sim = fl.run([fl.Node(i, frames[i.hospital_id]) for i in network], cfg)
     ledger = Ledger(tmp_path / "coord.jsonl")
-    net = coordinator.run(_clients(network, tmp_path), cfg, ledger, log=lambda *_: None)
+    clients = _clients(network, tmp_path)
+    if dp is None:
+        # A previous DP charge must not label the current nonprivate model as private.
+        first = network[0].hospital_id
+        Ledger(tmp_path / f"h{first}.ledger.jsonl").append(
+            "dp_training", node=clients[0].get("/info")["node_id"], sigma=4.0, q=1.0, steps=1,
+            epsilon=1.0, delta=1e-5)
+        assert clients[0].get("/train/epsilon")["epsilon"] > 0
+    net = coordinator.run(clients, cfg, ledger, log=lambda *_: None)
     np.testing.assert_allclose(net.norm[0], sim.norm[0], rtol=1e-6)
     if dp is None:
+        assert net.epsilons == {}
         assert net.best_round == sim.best_round
         np.testing.assert_allclose(net.weights, sim.weights, atol=1e-6)
     else:  # the seed the coordinator chose no longer gives the nodes' noise
@@ -520,3 +529,10 @@ def test_training_budget_across_http_setups(network, tmp_path, monkeypatch, real
         assert ledger.verify() and len(charges) == 1
         assert 0 < charges[0]["epsilon"] <= 3
         assert clients[charges[0]["node"]].get("/train/epsilon")["epsilon"] == charges[0]["epsilon"]
+    restarted = _clients(sites[:1], tmp_path, policies)[0]
+    spent = restarted.get("/train/epsilon")["epsilon"]
+    assert 0 < spent <= 3
+    for plan, rule in [({}, "require_dp_training"), ({"dp": {"epsilon": 10 ** 400}}, "max_training_epsilon")]:
+        with pytest.raises(coordinator.NodeRefused, match=rule):
+            restarted.post("/train/setup", {"cfg": plan})
+        assert restarted.get("/train/epsilon")["epsilon"] == spent

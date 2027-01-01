@@ -29,9 +29,15 @@ import hashlib
 import math
 import json
 import pathlib
+import sys
 from dataclasses import asdict, dataclass, field, fields
 
 OUTPUT_KINDS = ("dq_summary", "counts", "diagnosis_counts", "stats", "masked_updates", "model")
+
+
+def finite_number(value: object) -> bool:
+    """Compare before converting. math.isfinite can overflow on unbounded JSON integers."""
+    return type(value) in (int, float) and -sys.float_info.max <= value <= sys.float_info.max
 
 
 class PolicyRefusal(Exception):
@@ -65,7 +71,7 @@ class Policy:
             if type(value) is not int:
                 raise ValueError("Policy thresholds must be integers")
         for value in (self.count_epsilon_budget, self.max_training_epsilon):
-            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+            if value is not None and not finite_number(value):
                 raise ValueError("Policy budgets must be finite numbers")
         if self.count_epsilon_budget is None:
             raise ValueError("Missing count budget")
@@ -121,7 +127,7 @@ class Policy:
 
     def check_training_budget(self, epsilon: float | None) -> None:
         """Check either the declared target or a locally composed privacy bound."""
-        if epsilon is not None and (type(epsilon) not in (int, float) or not math.isfinite(epsilon) or epsilon <= 0):
+        if epsilon is not None and (not finite_number(epsilon) or epsilon <= 0):
             raise PolicyRefusal(self.hospital_id, "max_training_epsilon", "invalid training epsilon")
         if (self.require_dp_training or self.max_training_epsilon is not None) and epsilon is None:
             raise PolicyRefusal(self.hospital_id, "require_dp_training", "training without differential privacy")
@@ -162,7 +168,7 @@ class CountBudget:
         return cls(policy, spent)
 
     def spend(self, epsilon: float) -> None:
-        if type(epsilon) not in (int, float) or not math.isfinite(epsilon) or epsilon <= 0:
+        if not finite_number(epsilon) or epsilon <= 0:
             raise ValueError("Invalid epsilon")
         self.policy.check_output("counts")
         if self.spent + epsilon > self.policy.count_epsilon_budget + 1e-12:
