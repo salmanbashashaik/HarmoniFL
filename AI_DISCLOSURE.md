@@ -31,3 +31,9 @@ Claude wrote the code, tests and documentation in pull requests #79 to #85 and i
 ## Handoff and calibration reports · 31 December 2026
 
 OpenAI Codex compared the synthetic evaluation receipt with the handoff code, reconstructed the expected output digest, calculated the model differences and drafted the documentation updates. It summarised existing E13 tables without rerunning the training experiments. It did not receive the original evaluation file or any credentialed patient data.
+
+## Athena coverage audit · 1 January 2027
+
+OpenAI Codex drafted the local coverage command, synthetic test and licensing guidance for issue #17. The synthetic test does not establish coverage on a licensed Athena export.
+
+On 2 January 2027 Codex ran the audit locally on the downloaded Athena export and documented the aggregate results. No patient records were used.
