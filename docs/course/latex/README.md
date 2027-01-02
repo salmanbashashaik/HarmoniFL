@@ -2,7 +2,7 @@
 
 [View the current PDF](../HarmoniFL_Report.pdf)
 
-The seven-page E13 report uses synthetic results. The [study summary](../calibration-report.md) and [training order and handoff study](../report.md) describe the experiments.
+The E13 report documents the system and uses synthetic results. The [study summary](../calibration-report.md) and [training order and handoff study](../report.md) describe the experiments.
 
 ## Course documents
 

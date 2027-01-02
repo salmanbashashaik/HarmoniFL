@@ -28,7 +28,7 @@ harmonifl policy init --network runs/review/network
 
 **0–2 minutes, slides 1–3.** Ask the audience to pool the two 100-patient groups. Explain why their errors cancel. Trace an ICU measurement to the common feature set. A missing mapping can look like an absent test.
 
-**2–4 minutes, slide 4.** Ask which of these requests the system can interpret. Run each line separately.
+**2–3.5 minutes, slide 4.** Ask which of these requests the system can interpret. Run each line separately.
 
 ```text
 harmonifl preview "count patients by age group" --network runs/review/network
@@ -37,7 +37,9 @@ harmonifl preview "how many patients returned within 30 days" --network runs/rev
 
 Point out the age grouping and the clarification decision. No count should appear. A preview spends no release budget. If a command fails, switch to the [documented examples](../count-preview.md) and explain that these are expected behaviours.
 
-**4–7 minutes, slides 5–7.** Show how to calculate the fraction of the gap closed. These commands use only Python 3 and the [archived paired estimates](../results/calibration_study_synthetic.md). They perform arithmetic live on prior experiments. Use python3 on macOS or py -3 on Windows if necessary.
+**3.5–5 minutes, slide 5.** Show saved results for the [quality gate](../07-data-quality-gate.md), [privacy audits and ledger](../09-privacy.md) and [risk card](../11-cds-hooks.md). Ask why an audit can expose a broken claim but cannot prove a correct one.
+
+**5–7.5 minutes, slides 6–8.** Show how to calculate the fraction of the gap closed. These commands use only Python 3 and the [archived paired estimates](../results/calibration_study_synthetic.md). They perform arithmetic live on prior experiments. Use python3 on macOS or py -3 on Windows if necessary.
 
 ```text
 python docs/course/demo_e13.py --epsilon 3
@@ -46,11 +48,11 @@ python docs/course/demo_e13.py --epsilon 1
 
 At epsilon 3, expect 0.065 before and 0.007 after the adjustment. This gives 89.2% from rounded gaps. At epsilon 1, the AUROC change is −0.014. Ask whether adding the same number to every logit can reverse the ranking.
 
-**7–9 minutes, slides 8–9.** Open the [replication results](../results/calibration_size_and_clipping.md). Ask how the gap can widen when the private model itself improves. The reference improved more. Compare the starting gaps before discussing the percentage closed.
+**7.5–9.25 minutes, slides 9–10.** Open the [replication results](../results/calibration_size_and_clipping.md). Ask how the gap can widen when the private model itself improves. The reference improved more. Compare the starting gaps before discussing the percentage closed. Then show how the private learning rate changed the result at fixed hospitals.
 
-**9–11 minutes, slide 10.** Show the [transfer receipt](handoff.md) from the separate laptop test. Ask which checkpoint to choose for ranking and which for squared probability error. Hospital C only evaluated. Manual transfer did not provide differential privacy.
+**9.25–10.75 minutes, slide 11.** Show the [transfer receipt](handoff.md) from the separate laptop test. Ask which checkpoint to choose for ranking and which for squared probability error. Hospital C only evaluated. Manual transfer did not provide differential privacy.
 
-**11–12 minutes, slide 11.** Explain the limits of the training budget and the unresolved [site enforcement issue](https://github.com/salmanbashashaik/HarmoniFL/issues/91). Keep real-data validation conditional on approvals. Record actual times and any failed checks in the [rehearsal log](rehearsal.md).
+**10.75–12 minutes, slide 12.** Explain the limits of the training budget and the unresolved [site enforcement issue](https://github.com/salmanbashashaik/HarmoniFL/issues/91). Keep real-data validation conditional on approvals. Record actual times and any failed checks in the [rehearsal log](rehearsal.md).
 
 ### Optional full experiment outside the talk
 
@@ -67,4 +69,4 @@ Use the [PDF slides](Krish_Patel_Recording_Slides.pdf) in full-screen mode. Foll
 5. Explain how a data cutoff affects a return count. Propose one check on fictional records and one local validation using unflagged records.
 6. Credit the sources and acknowledge AI assistance. Check that the final audio is clear and that the slide text is readable.
 
-OpenAI Codex helped prepare the papers, slides, speaker notes and demonstration script. The team remains responsible for review and verification. See [project disclosure](../../AI_DISCLOSURE.md).
+OpenAI Codex helped prepare the papers, slides, speaker notes and demonstration script. Claude reviewed and revised the proposal, report and group slides, drawing on a critique from Google Gemini. The team remains responsible for review and verification. See [project disclosure](../../AI_DISCLOSURE.md).

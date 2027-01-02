@@ -1,0 +1,25 @@
+% System overview. Units in points.
+\begin{tikzpicture}[x=1pt,y=1pt,>=Stealth,font=\small,
+    stage/.style={draw=ink!65,rounded corners=2pt,fill=white,align=center,minimum height=30pt,
+       text width=82pt,inner sep=3pt},
+    conn/.style={->,line width=.75pt,draw=ink},
+    lbl/.style={font=\footnotesize,align=center}]
+  \fill[tealblue!5,rounded corners=4pt] (0,0) rectangle (212,150);
+  \draw[tealblue!75,rounded corners=4pt] (0,0) rectangle (212,150);
+  \node[anchor=west,text=tealblue,font=\bfseries\small] at (7,139) {Hospital node};
+  \node[stage] (data) at (54,109) {Adapters and\\OMOP database};
+  \node[stage] (gate) at (158,109) {Policy and\\quality gate};
+  \node[stage] (query) at (158,65) {Count queries};
+  \node[stage] (train) at (158,21) {Local trainer};
+  \node[stage] (ledger) at (54,21) {Hospital ledger};
+  \node[stage,fill=ink!4] (coord) at (344,109) {Coordinator and\\network ledger};
+  \node[stage,fill=ink!4] (agg) at (344,21) {Regional secure\\aggregation};
+  \draw[conn] (data)--(gate);
+  \draw[conn] (gate)--(query);
+  \draw[conn] ([yshift=-8pt]gate.west) -| (106,29) -- ([yshift=8pt]train.west);
+  \draw[conn] ([yshift=-8pt]train.west)--([yshift=-8pt]ledger.east);
+  \draw[conn] (gate)--(coord) node[lbl,midway,above=2pt]{quality results};
+  \draw[conn] (query.east)--(coord.south west) node[lbl,pos=.55,fill=white,inner sep=1.5pt]{noisy counts};
+  \draw[conn] (train)--(agg) node[lbl,midway,below=2pt]{masked updates};
+  \draw[conn] (agg)--(coord) node[lbl,midway,right=1pt]{regional\\sum};
+\end{tikzpicture}

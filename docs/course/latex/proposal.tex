@@ -5,6 +5,7 @@
 \normalfont HarmoniFL, University of Waterloo\\
 \normalfont Group research proposal, Winter 2027}
 \hypersetup{pdftitle={HarmoniFL group research proposal},pdfauthor={Krish Patel, Shaik Salman Basha, Hrutil Patel}}
+\hyphenation{Pfohl}
 \begin{document}
 \maketitle
 \begin{abstract}
@@ -22,37 +23,39 @@ The prototype maps local records to a common schema, checks eligibility and fits
 
 \clearpage
 \section{Study design}
-\textbf{Cohort.} We use synthetic hospitals for development. A conditional extension would use the multicentre eICU database \citep{pollard2018}. Within each hospital we select the first intensive care stay for adults with at least 24 hours of observation and a known hospital discharge outcome. We predict death during that admission. This excludes early deaths and short stays, limiting the population to which the results apply.
+\textbf{Cohort.} We use synthetic hospitals for development. A conditional extension would use the multicentre eICU database \citep{pollard2018}. Within each hospital we select the first intensive care stay for adults with at least 24 hours of observation and a recorded hospital discharge location. We predict death during that admission. This excludes early deaths and short stays, limiting the population to which the results apply.
 
-\textbf{Data contract.} Each hospital maps laboratory and vital sign codes to LOINC concepts and standardises units using UCUM. The local OMOP subset stores the mapped records. We record unmapped measurements and check missingness and ranges before fitting. Each of 18 measures contributes a first-day mean, minimum, maximum and missingness flag. Age and a binary sex indicator complete the 74 features. We exclude diagnoses recorded outside the prediction window.
+\textbf{Data contract.} Each hospital maps laboratory and vital sign codes to LOINC concepts and standardises units using UCUM. The local OMOP subset stores the mapped records. We record unmapped measurements and check missingness and ranges before fitting. Each of 18 measures contributes a first-day mean, minimum, maximum and missingness flag. Age and a binary sex indicator complete the 74 features. Diagnoses are not model inputs.
 
 \textbf{Comparison.} Each hospital uses the same patient splits across arms, approximately 60\% training, 20\% validation and 20\% testing. We compare a local model, ordinary federated training, clipping alone and private training at $\varepsilon=8,3,1$ with $\delta=10^{-5}$ per training run. We use ten global rounds, two regional rounds per global round and five random seeds. A separate synthetic network determines learning rates. We test clipping thresholds $C=1$ and $C=5$.
 
 \textbf{Local adjustment.} We score the raw model, a shared intercept, a site intercept, and a site intercept with positive slope. Each site fits its own corrections using validation outcomes and scores held-out patients once per condition. A positive slope preserves ranking within a hospital. We therefore evaluate probability error and ranking separately.
 
 \section{Six tests for an independent evaluation}
-Let $D$ be mean test log loss under private training minus that under ordinary federated training. We first average paired differences over seeds within hospital and then weight hospitals equally. Subscripts indicate the correction. Tests 1--5 use $C=1$. We will freeze these pilot-derived hypotheses before any credentialed evaluation.
+Let $D$ be mean test log loss under private training minus that under ordinary federated training. We first average paired differences over seeds within hospital and then weight hospitals equally. Subscripts indicate the correction. Tests 1--5 use $C=1$. The team will agree and freeze these pilot-derived tests before any credentialed evaluation.
 \begin{center}\small
 \begin{tabular}{@{}p{.20\linewidth}p{.75\linewidth}@{}}
 \toprule
 Hypothesis & Decision rule\\
 \midrule
 1. Direction & At $\varepsilon=3$, pooled calibration-in-the-large exceeds zero, indicating underprediction.\\
-2. Clipping & The raw clipping-only gap is at least 80\% of $D_{\rm raw}$ at $\varepsilon=3$.\\
-3. Correction & At $\varepsilon=3$, $1-D_{\rm site}/D_{\rm raw}\geq 0.80$. Both models receive their own site correction.\\
+2. Clipping & At $\varepsilon=3$, $D_{\rm raw}^{\rm clip}-0.8\,D_{\rm raw}\geq 0$. Clipping alone gives at least 80\% of the raw gap.\\
+3. Correction & At $\varepsilon=3$, $D_{\rm site}-0.2\,D_{\rm raw}\leq 0$. Site intercepts close at least 80\% of the gap.\\
 4. Ranking & The loss of within-site AUROC relative to the reference is greater at $\varepsilon=1$ than at $\varepsilon=8$.\\
-5. Participation & In the smallest quarter by training count, the 95\% interval for private minus local log loss lies below zero at $\varepsilon=3$, with site intercept and slope for both.\\
-6. Prevention & At $\varepsilon=3$, the raw gap with $C=5$ is less than half the raw gap with $C=1$.\\
+5. Participation & At $\varepsilon=3$, private minus local log loss is below zero in the smallest quarter by training count, with site intercept and slope for both.\\
+6. Prevention & At $\varepsilon=3$, $D_{\rm raw}^{C=5}-0.5\,D_{\rm raw}^{C=1}<0$. The larger threshold more than halves the raw gap.\\
 \bottomrule
 \end{tabular}
 \end{center}
-We will use 2,000 hospital bootstrap samples and report paired estimates and percentile intervals. For nonpositive baseline gaps we will report absolute differences and leave proportional recovery undefined. We will report all six outcomes, including inconclusive results.
+\textbf{Uncertainty.} Each test compares one quantity with zero. We will resample hospitals 2,000 times and recompute that quantity in every sample. A test is supported when its whole 95\% interval lies on the stated side of zero and contradicted when the whole interval lies on the other side. Otherwise it is inconclusive. For nonpositive baseline gaps we will report absolute differences and leave proportional recovery undefined. We will report all six outcomes, including inconclusive results.
 
 \clearpage
 \section{Feasibility and risks}
 The \href{https://github.com/salmanbashashaik/HarmoniFL/blob/5854ceae/docs/results/calibration_study_synthetic.md}{first pilot} covered 40 synthetic hospitals and five seeds. At $\varepsilon=3$, the paired gap fell from 0.065 to 0.007 with a local intercept. The \href{https://github.com/salmanbashashaik/HarmoniFL/blob/5854ceae/docs/results/calibration_size_and_clipping.md}{replication} tested five networks per size range with two seeds each. The larger hospitals closed 83--89\% of the gap. Smaller hospitals closed between $-9$\% and 36\%. Increasing $C$ from 1 to 5 reduced the mean raw gap from 0.068 to 0.003 and from 0.034 to 0.012 respectively.
 
-Hospital size also changes the number of updates. A comparison at fixed sites will separate schedule sensitivity from differences in patient mix. We will inspect the raw and residual gaps together because a large percentage can hide a poor starting model. These pilots motivated the tests and cannot independently confirm them.
+Hospital size also changes the number of updates. With sites fixed, lowering only the private learning rate raised the share closed on three smaller networks and reduced it on three larger ones. We will fix the training schedule in advance. Private training also used a lower tuned learning rate at $C=5$ than at $C=1$, so test 6 compares two tuned settings. We will inspect the raw and residual gaps together because a large percentage can hide a poor starting model. These pilots motivated the tests and cannot independently confirm them.
+
+\textbf{Tests that may fail.} Tests 3 and 5 are uncertain. Site intercepts closed less than 80\% of the gap on all five networks of smaller hospitals. At $C=1$, the interval favoured joining for the smallest quarter on one of five networks of larger hospitals and two of five networks of smaller ones. We keep both tests because either answer would help a hospital decide whether to join.
 
 \section{Governance and delivery}
 We will keep the demonstration synthetic. Before any credentialed extension, we will confirm topic approval, ethics requirements and individual authorisation for anyone accessing restricted records. Raw rows, patient predictions and site files stay outside the repository. A designated reviewer will inspect permitted aggregate results before release. Without clearance, the project will report the simulation and identify clinical validation as outstanding.
@@ -61,6 +64,6 @@ The training budget excludes shared preprocessing statistics, shared recalibrati
 
 \textbf{Work plan.} During weeks 6--8 we will review the protocol and proposal. In weeks 9--11 we will incorporate feedback, check the analysis and rehearse. Week 12 covers classroom and Teams demonstrations. Week 13 covers technical documentation. Krish leads queries, Hrutil leads policy and we propose Salman for data mapping and learning. All three will review the results. Existing laptops and open-source tools support the synthetic scope with no planned purchases.
 
-\textbf{AI acknowledgement.} The team used AI assistance for prototype development and drafting. Codex adapted the existing protocol and pilot tables into this proposal. The authors retain responsibility for verifying the sources and study design.
+\textbf{AI acknowledgement.} Claude, by Anthropic, wrote most of the prototype code and documentation and the first proposal draft. OpenAI Codex adapted the protocol and pilot tables into this version. Claude then reviewed and revised it, drawing on a critique from Google Gemini. The authors retain responsibility for verifying the sources and study design.
 \refs{references}
 \end{document}
