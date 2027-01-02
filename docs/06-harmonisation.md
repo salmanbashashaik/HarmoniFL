@@ -158,3 +158,17 @@ All of these are checks in the [data-quality gate](07-data-quality-gate.md).
 - `test_si_units_are_converted`: SI-unit hospitals end up in standard units.
 - `tests/test_diagnoses.py`: 22 entries in eICU's own format land in the groups a reader would expect, both paths give the same diagnosis rows, and a hospital without diagnoses has no table for them.
 - `test_node_dbs_hold_only_their_hospital`: each database holds only its own hospital.
+
+### Checking Athena coverage locally
+
+Use your own [Athena](https://athena.ohdsi.org/) account. Review the terms for each vocabulary before downloading LOINC and SNOMED CT. The tested bundle also included UCUM. SNOMED CT is licensed content. For use in Canada, check your access and redistribution rights with [Canada Health Infoway](https://www.snomed.org/members/canada). Review the [LOINC licence](https://loinc.org/license/) for attribution and use conditions.
+
+Extract the download outside the repository. Keep the archive and tables private. Use CONCEPT.csv and CONCEPT_ANCESTOR.csv from the same export. From the repository root, run:
+
+```sh
+python -m harmonifl.athena_audit /path/to/extracted/export
+```
+
+Record the export date and review the summary before sharing. It lists only codes already in this project. “No match” means no active standard mapping was found. “No broader code” means a match exists but the export has no qualifying proper ancestor in the same vocabulary. This check includes classification ancestors and excludes self links. It does not establish clinical suitability or permission to release a broader code. UCUM units are checked for matches only.
+
+On 2 January 2027 the local audit of Athena v5.0 (29 August 2026) matched all 18 LOINC measurements, 16 SNOMED CT diagnosis groups and 8 UCUM units. All 34 measurement and diagnosis codes had at least one qualifying broader code. Both the unmatched list and the list of matches without a broader code were empty. These results apply to the project registry and this export only.

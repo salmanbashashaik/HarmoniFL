@@ -27,7 +27,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | eICU records race and ethnicity in one field | A Hispanic patient's race, and everyone else's ethnicity, are unknown (concept 0) |
 | Vitals have implicit units in eICU | A Fahrenheit site is caught only by plausibility checks |
 | Missing lab units are assumed from eICU's usual unit | Share is reported by the gate; plausibility catches wrong guesses |
-| Only an OMOP subset, local concept ids until Athena is loaded | No concept hierarchies yet |
+| Only an OMOP subset, local concept ids until Athena is loaded | Local Athena hierarchy lookup verified in [the coverage audit](06-harmonisation.md#checking-athena-coverage-locally). Policy integration remains open (issue #16). |
 | No clinician has reviewed the 16 diagnosis groups | A group may hold a condition that a clinician would leave out, or miss one ([checks](results/diagnosis-groups.md)) |
 | A FHIR Condition without a `code`, or with neither `onsetDateTime` nor `recordedDate`, stops that hospital's import | FHIR makes them optional. Skipping such a record would undercount without saying so, so how to handle it is still to be decided. An unknown patient reference also appears in the error message |
 | Hospitals record diagnoses unevenly | A count by diagnosis misses patients whose diagnosis was never entered. The answer says so, and `--diagnosis any` shows how many patients have one at all |
