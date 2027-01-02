@@ -71,6 +71,23 @@ def generate():
             row = one(r for r in rows(section) if r[0] == f"ε = 3, C = {clip}")
             replication.append([label, clip, *["$" + c.split()[0] + "$" for c in row[1:4]]])
     table("RepRows", replication)
+    # Fixed hospitals, ten rounds, private learning rate 0.25 against 0.10.
+    minus = lambda s: s.replace("−", "-")  # noqa: E731
+    schedule = {}
+    for r in rows(sizes):
+        if len(r) < 6 or r[1] not in ("0.25", "0.1") or r[2].split()[0] != "10":
+            continue
+        if "/" in r[3]:  # networks 102 and 103 share a row
+            for seed, gap, share in zip(("102", "103"), r[5].split(" / "), r[6].split(" / "), strict=True):
+                schedule[r[0], seed, r[1]] = gap, minus(share)
+        else:
+            schedule[r[0], "101", r[1]] = r[4], minus(r[5])
+    data = []
+    for group, label in (("Larger", "Larger"), ("Small", "Smaller")):
+        for seed in ("101", "102", "103"):
+            (gap, share), (low_gap, low_share) = (schedule[group, seed, lr] for lr in ("0.25", "0.1"))
+            data.append([label, seed, *("$" + s.replace("%", r"\%") + "$" for s in (share, low_share, gap, low_gap))])
+    table("ScheduleRows", data)
     handoff = []
     for key, label in [("first", "A, three epochs"), ("first_longer", "A, six epochs"),
                        ("continued", "A then B, three epochs each")]:

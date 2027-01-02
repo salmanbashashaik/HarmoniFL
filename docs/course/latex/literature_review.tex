@@ -1,0 +1,74 @@
+\newcommand{\assignment}{Assignment 1. Individual review draft.}
+\input{course_header}
+\title{When Do Two Hospitals Count the Same Patients?\\Evidence from Electronic Health Records}
+\author{Krish Patel\\\normalfont University of Waterloo\\\normalfont Individual literature review, Winter 2027}
+\hypersetup{pdftitle={When Do Two Hospitals Count the Same Patients?},pdfauthor={Krish Patel}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Two hospitals can implement the same query and still count different populations. This review examines five papers on electronic health record quality and cohort selection. It asks what a hospital must establish before it combines a count with a partner's answer. A five-site validation study shows that many patients flagged by a rule meet the clinical definition. A second question remains open. How many eligible people did the rule miss? A worked example shows why both questions matter for a federated count.
+\end{abstract}
+\section{The denominator comes first}
+One patient visits intensive care three times. A query that counts stays returns three. A query that counts people returns one. If a hospital counts admissions and another counts people, a technically accurate sum still lacks a useful interpretation. In the eICU database, \citet{pollard2018} report 200,859 unit encounters for 139,367 unique patients in 2014--2015. Those totals give about 1.44 encounters per person. The ratio describes the data structure. It does not identify the proportion of people who returned.
+
+This focused narrative review follows a decision a researcher must make before pooling answers. It selects a multicentre intensive care resource, an empirical validation of clinical definitions, a quality framework, its implementation and a recent study of observation windows. These sources illustrate different threats to comparability. They cannot estimate how often any one failure occurs across hospitals.
+
+\section{What a common model can check}
+A phenotype is an executable rule for recognising a clinical condition in recorded data. A rule might require both a diagnosis and a laboratory result. If one hospital lacks a working laboratory interface, silence in its record is ambiguous. The test may never have occurred, or the interface may have lost the result.
+
+\citet{kahn} distinguish conformance, completeness and plausibility. A valid unit code addresses conformance. The fraction of admissions with a laboratory result addresses completeness. A value inconsistent with its unit raises a plausibility question. \citet{dashboard} implement over 3,300 configurable checks for the OMOP common data model. Those checks can identify a broken mapping. A hospital still needs a reference population to estimate how a missing feed changes the number of people who meet a clinical rule.
+
+\clearpage
+\section{Critical appraisal of Newton and colleagues}
+\citet{newton} describe how five sites in the Electronic Medical Records and Genomics network evaluated algorithms for selecting research participants. The authors distinguish finding cases, identifying suitable controls and establishing eligibility. That separation is the study's strongest design choice. For example, a person without a thyroid test can meet neither the case definition nor a control definition requiring a normal result. Treating everyone outside the case set as a control would silently change the research question.
+
+\subsection{What the validation establishes}
+Table~3 in the paper reports positive predictive value (PPV), the fraction of selected records that reviewers confirmed. The example below preserves the site order in the original table. Each percentage describes one algorithm at one site. The paper reports 389 case validations for this phenotype across the sites.
+
+\begin{center}
+\small
+\begin{tabular*}{.94\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Chronic autoimmune hypothyroidism & Case PPV & Control PPV\\
+\midrule
+Group Health & 92.0\% & 100\%\\
+Marshfield Clinic & 91.3\% & 100\%\\
+Mayo Clinic & 82.0\% & 96.0\%\\
+Northwestern University & 98.1\% & 100\%\\
+Vanderbilt University & 98.0\% & 100\%\\
+\bottomrule
+\end{tabular*}
+\end{center}
+The case estimates span 16.1 percentage points. The table reports validation counts by phenotype and status across sites. It does not give the site-specific denominators needed to calculate uncertainty around this difference. Treating 389 as the sample size at every site would overstate precision. Site variation may reflect prevalence, documentation or the review standard. Ranking the hospitals by coding quality from these percentages alone would be unjustified.
+
+\subsection{Why a reliable case list can yield a biased count}
+PPV answers a useful recruitment question. If a researcher contacts someone on the list, how often will that person qualify? A count also depends on sensitivity, the fraction of all true cases that the rule finds. The following example uses invented numbers to isolate the distinction.
+
+\begin{center}\small
+\begin{tabular*}{.94\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Site & True cases & Flagged & Confirmed & PPV & Sensitivity\\
+\midrule
+A & 100 & 100 & 90 & 90\% & 90\%\\
+B & 100 & 50 & 45 & 90\% & 45\%\\
+\bottomrule
+\end{tabular*}
+\end{center}
+The query returns 150 people across two disjoint populations with 200 true cases. Reviews of flagged records alone would find 90\% PPV at both sites. Yet the count understates the total by 25\%. This limitation concerns a new use of the algorithm. The authors explicitly designed their evaluation around selecting participants for genetic studies. Their design supports that purpose more directly than it supports prevalence estimation.
+
+\clearpage
+\section{Observation time changes who can qualify}
+A question about return within 30 days requires a defined starting event, a destination and a way to observe the full interval. Someone discharged yesterday cannot yet contribute a complete 30-day outcome. Even after 30 days a return elsewhere can remain invisible to the discharging hospital.
+
+\citet{time} compare three definitions of observation time across 11 databases. Longer observation periods increased the person-time denominator and lowered estimated incidence rates. Using the first and last recorded events as boundaries produced inconsistent estimates, especially in encounter-based data. Incidence rates and 30-day return proportions have different denominators. The transferable lesson is to state precisely which time a database can observe before interpreting the absence of an event.
+
+\section{A practical test for a federated query}
+Consider a hospital that reports fewer eligible patients than its peers. First, run identical fictional records through every implementation. Include a repeat stay, an unmapped test, a person with no test and a discharge too close to the data cutoff. Agree on the expected selection for each record before comparing outputs. Disagreement on the same inputs identifies a difference in implementation.
+
+Next, at each authorised site, sample both flagged and unflagged records for independent local review using a common reference definition. Sample within strata of observation length and laboratory coverage. Weight the reviewed records by the inverse of their sampling probabilities to reconstruct the eligible population. Report site-level PPV and sensitivity with uncertainty. If sensitivity improves after repairing a missing feed while the reference population stays fixed, the evidence favours a recording problem. Persistent differences after this check warrant examining patient mix and residual differences in ascertainment.
+
+For HarmoniFL, the immediate implication is to ask for clarification before releasing a count when the time window or event is ambiguous. A site that declines a query contributes no answer. Recording its response as zero would make missing evidence look like absence of disease.
+
+\textbf{AI acknowledgement.} OpenAI Codex assisted with source selection, synthesis, the worked example and the initial critique. This draft is for individual verification and revision before recording or submission.
+\refs{literature,references}
+\end{document}

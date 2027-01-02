@@ -1,0 +1,88 @@
+\documentclass[aspectratio=169,12pt]{beamer}
+\usepackage{booktabs}
+\usepackage{times}
+\definecolor{navy}{HTML}{15324B}
+\definecolor{jade}{HTML}{00736D}
+\setbeamercolor{normal text}{fg=navy}
+\setbeamercolor{structure}{fg=jade}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamerfont{frametitle}{size=\LARGE,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\setbeamersize{text margin left=10mm,text margin right=10mm}
+\newcommand{\credit}[1]{\vfill{\scriptsize\color{jade}#1\par}}
+\title{When Do Two Hospitals Count the Same Patients?}
+\author{Krish Patel}
+\begin{document}
+\begin{frame}[plain]
+{\large\color{jade}CS 792 / HLTH 612 \quad Winter 2027}\par\vspace{9mm}
+{\huge\bfseries When do two hospitals count\\the same patients?}\par\vspace{5mm}
+{\large Evidence from electronic health records}\par\vspace{12mm}
+Krish Patel \quad University of Waterloo
+\end{frame}
+\begin{frame}{What counts as one observation?}
+One person visits intensive care three times. How many records should the query count?
+\bigskip
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Population & ICU encounters & Unique people\\
+\midrule
+Illustrative patient & 3 & 1\\
+eICU database, 2014--2015 & 200,859 & 139,367\\
+\bottomrule
+\end{tabular}
+\end{center}\bigskip
+A hospital that counts stays cannot simply add its answer to a partner's count of people.
+\credit{Pollard et al. (2018), Data Records.}
+\end{frame}
+\begin{frame}{How often did reviewers confirm a case?}
+\textbf{Chronic autoimmune hypothyroidism in the eMERGE network}
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Site & Positive predictive value\\
+\midrule
+Group Health & 92.0\%\\
+Marshfield Clinic & 91.3\%\\
+Mayo Clinic & 82.0\%\\
+Northwestern University & 98.1\%\\
+Vanderbilt University & 98.0\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+The study reports 389 case validations across sites. We need each site's sample size to judge the precision of the 16.1 percentage point spread.
+\credit{Newton et al. (2013), Table 3. PPV measures the share of flagged cases that reviewers confirm.}
+\end{frame}
+\begin{frame}{Which cases did the rule miss?}
+Two fictional hospitals each have 100 true cases.
+\bigskip
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Site & Flagged & Confirmed & PPV & Sensitivity\\
+\midrule
+A & 100 & 90 & 90\% & 90\%\\
+B & 50 & 45 & 90\% & 45\%\\
+\bottomrule
+\end{tabular}
+\end{center}\bigskip
+The rule flags 150 people across two distinct populations with 200 cases. It undercounts by 25\%, even though both case lists have the same PPV.
+\credit{Illustrative calculation. Newton et al. (2013) evaluated participant selection for genetic research.}
+\end{frame}
+\begin{frame}{Can we observe a 30-day return?}
+\textbf{Define the window.} Agree on the discharge event and where a return can occur. A discharge yesterday lacks 30 days of follow-up.\par\bigskip
+\textbf{Test each implementation.} Give both hospitals identical fictional stays. Include a repeat visit and a missing laboratory feed.\par\bigskip
+\textbf{Look for missed cases.} Review a sample of unflagged records locally, then compare sensitivity across sites with similar observation time.
+\credit{Kahn et al. (2016), Blacketer et al. (2021, 2025). The proposed return-count test is an application of their work.}
+\end{frame}
+\begin{frame}{Key references}
+\small
+Newton et al. (2013). Validation of electronic medical record-based phenotyping algorithms. \href{https://doi.org/10.1136/amiajnl-2012-000896}{\textcolor{jade}{JAMIA, Table 3.}}\par\medskip
+Kahn et al. (2016). A harmonized data quality assessment terminology and framework. \href{https://doi.org/10.13063/2327-9214.1244}{\textcolor{jade}{eGEMs.}}\par\medskip
+Pollard et al. (2018). The eICU Collaborative Research Database. \href{https://doi.org/10.1038/sdata.2018.178}{\textcolor{jade}{Scientific Data.}}\par\medskip
+Blacketer et al. (2021). Increasing trust in real-world evidence through evaluation of observational data quality. \href{https://doi.org/10.1093/jamia/ocab132}{\textcolor{jade}{JAMIA.}}\par\medskip
+Blacketer et al. (2025). Evaluation of the impact of defining observable time in real-world data on outcome incidence. \href{https://pmc.ncbi.nlm.nih.gov/articles/PMC12361855/}{\textcolor{jade}{JAMIA.}}
+\credit{OpenAI Codex assisted with literature synthesis, the illustrative calculation and slide drafting.}
+\end{frame}
+\end{document}
